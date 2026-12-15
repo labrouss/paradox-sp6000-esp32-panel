@@ -94,7 +94,9 @@ void displayLoop() {
     oled.drawStr(0, 26, WiFi.softAPSSID().c_str());
     oled.drawStr(0, 38, ("Pass " + apPassword).c_str());
     oled.drawStr(0, 50, (String(webIsHttps() ? "https://" : "http://") + WiFi.softAPIP().toString()).c_str());
-    if (setup.length()) oled.drawStr(0, 62, ("Setup code " + setup).c_str());
+    String err = wifiLastError();
+    if (err.length() && (now / 2500) % 2) oled.drawStr(0, 62, err.substring(0, 21).c_str());
+    else if (setup.length()) oled.drawStr(0, 62, ("Setup code " + setup).c_str());
     oled.sendBuffer();
     return;
   }

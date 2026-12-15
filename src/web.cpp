@@ -725,6 +725,30 @@ static esp_err_t apiGet(httpd_req_t* r) {
     d["clock"] = clockValid();
     d["https"] = g_https;
     d["ap"] = (bool)(WiFi.getMode() & WIFI_AP);
+    if (!auth.hasUsers()) {
+      d["ssid"] = sysCfg.ssid;
+      d["wifiError"] = wifiLastError();
+    }
+    return sendJson(r, d);
+  }
+  if (uri == "/api/setup/scan") {
+    {
+      AppLock l;
+      if (auth.hasUsers()) return sendErr(r, 409, "Setup already completed");
+    }
+    int n = WiFi.scanNetworks(false, true);  // blocking, ~3 s, includes hidden
+    JsonDocument d;
+    JsonArray a = d["networks"].to<JsonArray>();
+    for (int i = 0; i < n && i < 30; i++) {
+      if (WiFi.SSID(i).isEmpty()) continue;
+      JsonObject o = a.add<JsonObject>();
+      o["ssid"] = WiFi.SSID(i);
+      o["rssi"] = WiFi.RSSI(i);
+      o["ch"] = WiFi.channel(i);
+      wifi_auth_mode_t m = WiFi.encryptionType(i);
+      o["security"] = m == WIFI_AUTH_OPEN ? "open" : m == WIFI_AUTH_WPA3_PSK ? "WPA3 only (not supported)" : m == WIFI_AUTH_WPA2_WPA3_PSK ? "WPA2/WPA3" : "WPA2";
+    }
+    WiFi.scanDelete();
     return sendJson(r, d);
   }
   if (!authenticate(c)) return sendErr(r, 401, "Not signed in");

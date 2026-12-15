@@ -20,6 +20,21 @@
 
 void bridgeLoop();
 String apPassword;  // set when running the first-run access point (shown on the OLED)
+static uint8_t g_wifiReason = 0;
+
+// Last Wi-Fi station failure as text (shown on the OLED and in the setup page)
+String wifiLastError() {
+  switch (g_wifiReason) {
+    case 0: return "";
+    case 2: case 15: case 204: return "Wrong password (handshake failed)";
+    case 201: return "Network not found (2.4 GHz only)";
+    case 202: return "Authentication failed";
+    case 203: return "Association failed";
+    case 205: return "Connection failed";
+    case 8: return "Left network";
+    default: return "Wi-Fi error " + String(g_wifiReason);
+  }
+}
 
 static std::vector<px::LiveEvent> pendingEvents;  // filled by the panel callback under AppLock
 struct Pulse { uint8_t pgm; uint32_t offAt; };
@@ -108,16 +123,27 @@ static void processEvent(const px::LiveEvent& ev) {
 }
 
 static void startWifi() {
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    g_wifiReason = info.wifi_sta_disconnected.reason;
+    Serial.printf("Wi-Fi: disconnected, reason %u (%s)\n", g_wifiReason, wifiLastError().c_str());
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) {
+    g_wifiReason = 0;
+    Serial.printf("Wi-Fi: connected, IP %s, RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
+
   WiFi.persistent(false);
   WiFi.setHostname(sysCfg.hostname.c_str());
   if (sysCfg.ssid.length()) {
+    Serial.printf("Wi-Fi: connecting to '%s'\n", sysCfg.ssid.c_str());
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);
     WiFi.begin(sysCfg.ssid.c_str(), sysCfg.wifiPass.c_str());
     uint32_t t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(250);
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 30000) delay(250);
     if (WiFi.status() == WL_CONNECTED) return;
+    Serial.printf("Wi-Fi: could not join '%s' (%s), starting setup access point\n", sysCfg.ssid.c_str(), wifiLastError().c_str());
   }
   // No (working) Wi-Fi: first-run access point. Credentials are shown on the OLED.
   char pw[9];

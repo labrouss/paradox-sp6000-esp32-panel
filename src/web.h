@@ -14,3 +14,4 @@ void webPushToast(const String& kind, const String& text);
 void requestPgmPulse(uint8_t pgm, uint8_t seconds);
 void requestReboot(uint32_t delayMs);
 String deviceStatusLine();
+String wifiLastError();

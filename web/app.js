@@ -305,15 +305,32 @@ function viewSetup(v) {
 
   const err = h('div', { class: 'err', role: 'alert' });
   const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: '6' });
+  wrap.append(h('label', { class: 'field' }, 'Setup code (on the device display)', code));
   if (s.ap) {
-    const ssid = h('input', { type: 'text', autocapitalize: 'none' });
+    const ssid = h('input', { type: 'text', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', list: 'nets', value: s.ssid || '' });
     const wp = h('input', { type: 'password' });
+    const show = h('input', { type: 'checkbox', onchange: () => { wp.type = show.checked ? 'text' : 'password'; } });
+    const nets = h('datalist', { id: 'nets' });
+    const scanList = h('div', { class: 'card list' });
+    const scan = async () => {
+      scanList.replaceChildren(h('div', { class: 'pad small muted' }, 'Scanning 2.4 GHz networks...'));
+      try {
+        const r = await api('/api/setup/scan');
+        nets.replaceChildren(...r.networks.map((n) => h('option', { value: n.ssid })));
+        scanList.replaceChildren(...r.networks.sort((a, b) => b.rssi - a.rssi).map((n) => h('button', { type: 'button', class: 'item', onclick: () => { ssid.value = n.ssid; wp.focus(); } },
+          h('span', { style: { flex: 1 } }, n.ssid), h('span', { class: 'small muted' }, n.security + ' · ch ' + n.ch + ' · ' + n.rssi + ' dBm'))));
+        if (!r.networks.length) scanList.replaceChildren(h('div', { class: 'pad small muted' }, 'No 2.4 GHz networks found.'));
+      } catch (x) { scanList.replaceChildren(h('div', { class: 'pad small err' }, x.message)); }
+    };
+    if (s.wifiError) wrap.append(h('div', { class: 'banner red' }, 'Could not join "' + (s.ssid || '') + '": ' + s.wifiError + '. Check the name and password, and that the network is 2.4 GHz.'));
     wrap.append(h('div', { class: 'banner' }, 'The device is in setup access-point mode. You can enter your Wi-Fi now (it reboots and joins it), or create the admin first.'),
+      h('div', { class: 'row between' }, h('h2', {}, 'Networks in range'), h('button', { type: 'button', class: 'btn', style: { height: '36px' }, onclick: scan }, 'Scan')), scanList, nets,
       h('form', { class: 'card pad col', onsubmit: async (e) => {
         e.preventDefault();
         try { await api('/api/setup/wifi', { code: code.value, ssid: ssid.value, pass: wp.value }); toast('Saved. Rebooting onto your network...', 'ok'); }
         catch (x) { err.textContent = x.message; }
-      } }, h('h2', {}, 'Wi-Fi'), h('label', { class: 'field' }, 'Network name', ssid), h('label', { class: 'field' }, 'Password', wp),
+      } }, h('h2', {}, 'Wi-Fi'), h('label', { class: 'field' }, 'Network name (case-sensitive)', ssid), h('label', { class: 'field' }, 'Password', wp),
+      h('label', { class: 'check' }, show, 'Show password'),
       h('button', { class: 'btn', type: 'submit' }, 'Save Wi-Fi and reboot')));
   }
   const user = h('input', { type: 'text', autocapitalize: 'none', autocomplete: 'username' });
@@ -327,7 +344,7 @@ function viewSetup(v) {
       enrollView(wrap, { secret: r.secret, uri: r.uri, confirm: (c) => api('/api/setup/confirm', { code: c }),
         after: () => { S.setup.needed = false; location.hash = '#/login'; render(); } });
     } catch (x) { err.textContent = x.message; }
-  } }, h('label', { class: 'field' }, 'Setup code (on the device display)', code), h('label', { class: 'field' }, 'Username', user),
+  } }, h('h2', {}, 'Admin account'), h('label', { class: 'field' }, 'Username', user),
   h('label', { class: 'field' }, 'Password (10+ characters)', pass), h('label', { class: 'field' }, 'Operator PIN (4-8 digits, asked when arming)', pin),
   h('button', { class: 'btn primary', type: 'submit' }, 'Continue'), err));
 }
