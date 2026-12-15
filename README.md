@@ -21,18 +21,21 @@ Wi-Fi operator panel for a Paradox Spectra/Magellan alarm (built for an **SP6000
 
 ## 1. Wiring
 
-```
-Panel J1 "SERIAL"        BSS138 level shifter          LOLIN32 OLED board
- Tx  ───────────────────  HV1 ⇄ LV1  ───────────────────  GPIO25  (panel RX)
- Rx  ───────────────────  HV2 ⇄ LV2  ───────────────────  GPIO26  (panel TX)
- GND ───────────────────  GND  ─────────────────────────  GND
- AUX+ (~13.8 V) ── LM2596 buck, set to 5.0 V first ─────  5V
-                          HV ← 5 V      LV ← 3V3
-```
+![Wiring: SP6000 J1 serial to ESP32 with resistor level shifting](docs/wiring.png)
 
-* **Measure the J1 pins first** (GND = continuity to BLK/COM, AUX+ ≈ 13.8 V, Tx/Rx ≈ 5 V idle). Pin order differs between panel models.
-* GPIO17 is not broken out on this board, so UART2 uses **GPIO25/26** (change in `src/config.h`). GPIO4/5 drive the OLED.
-* Never connect the panel's 5 V Tx straight to the ESP32.
+| Line | Parts | Purpose |
+|---|---|---|
+| Panel **Tx** → **GPIO25** (UART2 RX) | **R1 1 kΩ** in series + **R2 2 kΩ** from GPIO25 to GND | Divider: panel 5 V → ≈3.3 V (the ESP32 tolerates max ~3.6 V) |
+| **GPIO26** (UART2 TX) → panel **Rx** | **R3 1 kΩ** in series | 3.3 V is read as high by the panel; the resistor protects the pin from the panel's internal pull-up |
+| **GND** ↔ **GND** | wire | Required common ground |
+| **AUX+** (~13.8 V) → **5V** | LM2596 buck set to 5.0 V | Optional; use USB power while testing |
+
+* Only have 1 kΩ resistors? Use four: two in series form R2.
+* **Measure J1 first** (panel powered, ESP not connected): GND beeps to BLK/COM, AUX+ ≈ 13.8 V, Tx/Rx ≈ 5 V idle. Pin order differs between panel models.
+* Panel Tx idles at ~4 V instead of ~5 V? Use **3.3 kΩ** (or 3 × 1 kΩ) for R2. GPIO25 must read 2.5–3.6 V when idle; check it before connecting.
+* No pull-ups are needed. GPIO25/26 are not boot-strapping pins. GPIO17 is not broken out on this board; GPIO4/5 drive the OLED.
+* **Alternative:** a BSS138 bidirectional level-shifter module (HV = 5 V, LV = 3.3 V) replaces R1–R3.
+* Never connect panel Tx or AUX+ directly to an ESP32 pin.
 
 ## 2. Build and first flash (Python)
 
