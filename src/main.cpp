@@ -135,7 +135,9 @@ static void startWifi() {
   WiFi.persistent(false);
   WiFi.setHostname(sysCfg.hostname.c_str());
   if (sysCfg.ssid.length()) {
-    Serial.printf("Wi-Fi: connecting to '%s'\n", sysCfg.ssid.c_str());
+    int spaces = 0;
+    for (unsigned i = 0; i < sysCfg.wifiPass.length(); i++) spaces += sysCfg.wifiPass[i] == ' ';
+    Serial.printf("Wi-Fi: connecting to '%s' (password %u characters, %d spaces)\n", sysCfg.ssid.c_str(), (unsigned)sysCfg.wifiPass.length(), spaces);
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);

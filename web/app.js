@@ -43,6 +43,10 @@ function h(tag, props, ...kids) {
   return el;
 }
 const mount = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k != null && k !== false));
+// Inputs whose value must be sent exactly as typed (no auto-capitalise/correct, e.g. Wi-Fi passwords with spaces)
+const LITERAL = { autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', autocomplete: 'off' };
+// Pasted text can carry non-breaking or zero-width spaces that look like normal ones
+const cleanSecret = (v) => v.replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[\u200b-\u200d\ufeff]/g, '');
 const C = { green: '#3DD68C', blue: '#4C8DFF', amber: '#F0A23B', red: '#E5484D', violet: '#B48CFF', muted: '#9AA3AF' };
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtTime = (ts) => { const d = new Date(ts * 1000); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
@@ -331,7 +335,10 @@ function viewSetup(v) {
   wrap.append(h('label', { class: 'field' }, 'Setup code (on the device display)', code));
   if (s.ap) {
     const ssid = h('input', { type: 'text', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', list: 'nets', value: s.ssid || '' });
-    const wp = h('input', { type: 'password' });
+    const wp = h('input', Object.assign({ type: 'password' }, LITERAL));
+    const wpInfo = h('span', { class: 'small muted' });
+    const updInfo = () => { const v = cleanSecret(wp.value); const sp = (v.match(/ /g) || []).length; wpInfo.textContent = v.length ? v.length + ' characters' + (sp ? ', ' + sp + ' space' + (sp > 1 ? 's' : '') : '') + (v !== v.trim() ? ' - note: starts or ends with a space' : '') : ''; };
+    wp.addEventListener('input', updInfo);
     const show = h('input', { type: 'checkbox', onchange: () => { wp.type = show.checked ? 'text' : 'password'; } });
     const nets = h('datalist', { id: 'nets' });
     const scanList = h('div', { class: 'card list' });
@@ -350,9 +357,9 @@ function viewSetup(v) {
       h('div', { class: 'row between' }, h('h2', {}, 'Networks in range'), h('button', { type: 'button', class: 'btn', style: { height: '36px' }, onclick: scan }, 'Scan')), scanList, nets,
       h('form', { class: 'card pad col', onsubmit: async (e) => {
         e.preventDefault();
-        try { await api('/api/setup/wifi', { code: code.value, ssid: ssid.value, pass: wp.value }); toast('Saved. Rebooting onto your network...', 'ok'); }
+        try { await api('/api/setup/wifi', { code: code.value, ssid: ssid.value, pass: cleanSecret(wp.value) }); toast('Saved. Rebooting onto your network...', 'ok'); }
         catch (x) { err.textContent = x.message; }
-      } }, h('h2', {}, 'Wi-Fi'), h('label', { class: 'field' }, 'Network name (case-sensitive)', ssid), h('label', { class: 'field' }, 'Password', wp),
+      } }, h('h2', {}, 'Wi-Fi'), h('label', { class: 'field' }, 'Network name (case-sensitive)', ssid), h('label', { class: 'field' }, 'Password (spaces are kept exactly)', wp), wpInfo,
       h('label', { class: 'check' }, show, 'Show password'),
       h('button', { class: 'btn', type: 'submit' }, 'Save Wi-Fi and reboot')));
   }
@@ -743,7 +750,7 @@ async function viewSystem(v) {
   const saveAll = () => withPin('Save system settings', async (pin) => {
     const body = { pin, hostname: f.hostname.value, ssid: f.ssid.value, tz: f.tz.value, ntp: f.ntp.value, mqttHost: f.mqttHost.value, mqttPort: +f.mqttPort.value,
       mqttUser: f.mqttUser.value, mqttBase: f.mqttBase.value, mqttEnabled: flags.mqttEnabled, syncPanelClock: flags.syncPanelClock, bridgeAllowed: flags.bridgeAllowed };
-    if (f.wifiPass.value) body.wifiPass = f.wifiPass.value;
+    if (f.wifiPass.value) body.wifiPass = cleanSecret(f.wifiPass.value);
     if (f.mqttPass.value) body.mqttPass = f.mqttPass.value;
     if (f.pcPassword.value) body.pcPassword = f.pcPassword.value;
     const r = await api('/api/system', body);
@@ -772,7 +779,7 @@ async function viewSystem(v) {
   mount(v, 
     h('header', { class: 'col', style: { gap: '6px' } }, h('a', { href: '#/settings', class: 'small' }, '‹ Settings'), h('h1', {}, 'System')),
     h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Network'), field('hostname', 'Hostname'), field('ssid', 'Wi-Fi network'),
-      field('wifiPass', 'Wi-Fi password (leave empty to keep)', 'password', { value: '' })),
+      field('wifiPass', 'Wi-Fi password (leave empty to keep; spaces are kept exactly)', 'password', Object.assign({ value: '' }, LITERAL))),
     h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Panel'),
       field('pcPassword', s.pcPasswordSet ? 'PC password (set; leave empty to keep)' : 'PC password (4 hex digits)', 'password', { value: '', maxlength: '4' }),
       flagRow('syncPanelClock', 'Sync panel clock daily'), flagRow('bridgeAllowed', 'Allow serial bridge when port is released')),
