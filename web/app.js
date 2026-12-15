@@ -183,14 +183,19 @@ function setNav(show) {
   const tab = ['zones', 'security', 'system', 'diagnostics'].includes(r) ? 'settings' : r;
   nav.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
 }
-function goLogin() { S.state = null; if (S.ws) S.ws.close(); location.hash = '#/login'; }
+function goLogin() {
+  S.state = null;
+  if (S.ws) S.ws.close();
+  // Setting the same hash fires no hashchange (e.g. page opened on #/login), so render explicitly
+  if (location.hash === '#/login') render(); else location.hash = '#/login';
+}
 window.addEventListener('hashchange', render);
 
 async function boot() {
   try { S.setup = await api('/api/setup'); } catch (e) { S.setup = { needed: false }; }
-  if (S.setup.needed) { location.hash = '#/setup'; return render(); }
-  try { S.state = await api('/api/state'); } catch (e) { return; }
-  if (route() === 'login' || route() === 'setup') location.hash = '#/home';
+  if (S.setup.needed) { if (location.hash !== '#/setup') history.replaceState(null, '', '#/setup'); return render(); }
+  try { S.state = await api('/api/state'); } catch (e) { return render(); }
+  if (route() === 'login' || route() === 'setup') history.replaceState(null, '', '#/home');
   connectLive();
   render();
 }
