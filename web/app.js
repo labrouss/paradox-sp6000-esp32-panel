@@ -1,6 +1,26 @@
 'use strict';
 // Paradox ESP32 operator panel - single page app (no build step, no external requests).
 
+// Older mobile browsers (iOS < 14, old Android WebView) lack replaceChildren
+if (!Element.prototype.replaceChildren) {
+  Element.prototype.replaceChildren = function (...nodes) { while (this.firstChild) this.removeChild(this.firstChild); this.append(...nodes); };
+}
+
+// Show script errors on the page: phones have no developer console
+function showFatal(msg) {
+  let b = document.getElementById('fatal');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'fatal';
+    b.className = 'banner red';
+    b.style.margin = '12px';
+    document.body.prepend(b);
+  }
+  b.textContent = 'App error: ' + msg + ' (' + navigator.userAgent + ')';
+}
+window.addEventListener('error', (e) => showFatal((e.message || 'error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')));
+window.addEventListener('unhandledrejection', (e) => showFatal(String((e.reason && e.reason.message) || e.reason)));
+
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
@@ -180,7 +200,10 @@ function render() {
   setNav(true);
   const views = { home: viewHome, events: viewEvents, stats: viewStats, settings: viewSettings, zones: viewZones,
     security: viewSecurity, system: viewSystem, diagnostics: viewDiag };
-  (views[r] || viewHome)(v);
+  try {
+    const res = (views[r] || viewHome)(v);
+    if (res && res.catch) res.catch((e) => showFatal(e.message));
+  } catch (e) { showFatal(e.message + (e.stack ? ' | ' + e.stack.split('\n')[1] : '')); }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -402,7 +425,7 @@ function viewHome(v) {
   if (!online) sub = st.link.state === 'released' ? 'Serial port released for BabyWare / PAI' : st.link.state === 'auth_failed' ? 'Panel rejected the PC password (Settings › System)' : 'Not connected to the panel - check the serial wiring';
 
   const act = (mode, title) => withPin(title, (pin) => api('/api/arm', { partition: p.id, mode, pin })).then((ok) => ok && toast('Sent to panel', 'ok'));
-  const btn = (mode, text, hint) => h('button', { class: 'arm' + (p.mode === mode ? ' on' : ''), disabled: !online,
+  const btn = (mode, text, hint) => h('button', { class: 'arm' + (online && p.mode === mode ? ' on' : ''), disabled: !online,
     onclick: () => p.mode !== mode && act(mode, text) }, text, h('small', {}, hint));
 
   const homeZones = pz.filter((z) => z.home);
