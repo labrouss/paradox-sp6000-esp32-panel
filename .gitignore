@@ -1,0 +1,5 @@
+.pio/
+src/secrets.h
+data/www/
+data/cert/*.pem
+build/

@@ -1,0 +1,106 @@
+name: Build firmware
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed only to attach binaries to a Release on tag pushes
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Protocol and crypto unit tests
+        run: bash test/run_host_tests.sh
+
+  build:
+    needs: host-tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [lolin32_oled, lolin32_oled_http]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO and esptool
+        run: pip install platformio esptool
+
+      # Optional: bake your HTTPS certificate into the web-UI image.
+      # Add repository secrets HTTPS_CERT_PEM and HTTPS_KEY_PEM (contents of data/cert/*.pem).
+      # Without them the image has no certificate and the device serves plain HTTP.
+      - name: Certificate from secrets
+        if: matrix.env == 'lolin32_oled'
+        env:
+          CERT: ${{ secrets.HTTPS_CERT_PEM }}
+          KEY: ${{ secrets.HTTPS_KEY_PEM }}
+        run: |
+          mkdir -p data/cert
+          if [ -n "$CERT" ] && [ -n "$KEY" ]; then
+            printf '%s\n' "$CERT" > data/cert/cert.pem
+            printf '%s\n' "$KEY"  > data/cert/key.pem
+            echo "Certificate added"
+          else
+            echo "::warning::No HTTPS_CERT_PEM/HTTPS_KEY_PEM secrets - image will serve plain HTTP"
+          fi
+
+      - name: Build firmware
+        run: pio run -e ${{ matrix.env }}
+
+      - name: Build web UI filesystem
+        run: pio run -e ${{ matrix.env }} -t buildfs
+
+      - name: Collect binaries
+        run: |
+          B=.pio/build/${{ matrix.env }}
+          OUT=dist/${{ matrix.env }}
+          mkdir -p $OUT
+          cp $B/bootloader.bin $B/partitions.bin $B/firmware.bin $B/littlefs.bin $OUT/
+          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin $OUT/
+          python -m esptool --chip esp32 merge_bin -o $OUT/full-image.bin \
+            --flash_mode dio --flash_size 4MB \
+            0x1000 $OUT/bootloader.bin 0x8000 $OUT/partitions.bin 0xe000 $OUT/boot_app0.bin \
+            0x10000 $OUT/firmware.bin 0x390000 $OUT/littlefs.bin
+          rm -f data/cert/key.pem data/cert/cert.pem
+          ls -la $OUT
+          python -c "import os;s=os.path.getsize('$OUT/firmware.bin');print(f'firmware.bin {s} bytes ({s*100//0x1C0000}% of app slot)')"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paradox-panel-${{ matrix.env }}
+          path: dist/${{ matrix.env }}
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Zip per variant
+        run: |
+          cd dist
+          for d in */; do (cd "$d" && zip -q "../${d%/}.zip" *); done
+          ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
