@@ -36,8 +36,8 @@ static constexpr uint16_t EE_ZONE_DEFS = 0x730;     // 32 x 3
 void Panel::begin(HardwareSerial* port, const char* pcPassword) {
   port_ = port;
   setPcPassword(pcPassword);
+  port_->setRxBufferSize(512);  // must precede begin()
   port_->begin(PANEL_BAUD, SERIAL_8N1, PANEL_RX_PIN, PANEL_TX_PIN);
-  port_->setRxBufferSize(512);
   for (int i = 0; i < MAX_PARTITIONS; i++) snprintf(parts_[i].label, sizeof(parts_[i].label), "Partition %d", i + 1);
   for (int i = 0; i < MAX_ZONES; i++) snprintf(zones_[i].label, sizeof(zones_[i].label), "Zone %d", i + 1);
   for (int i = 0; i < MAX_PGMS; i++) snprintf(pgms_[i].label, sizeof(pgms_[i].label), "Output %d", i + 1);

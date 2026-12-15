@@ -2,6 +2,8 @@
 
 #include <LittleFS.h>
 
+#include "fsutil.h"
+
 #include "appconfig.h"
 #include "event_table.h"
 
@@ -11,7 +13,7 @@ static constexpr uint32_t MAGIC = 0x50584C31;  // "PXL1"
 
 bool EventLog::begin() {
   LittleFS.mkdir("/log");
-  File f = LittleFS.open(LOG_PATH, "r");
+  File f = fsExists(LOG_PATH) ? LittleFS.open(LOG_PATH, "r") : File();
   if (f && f.read((uint8_t*)&hdr_, sizeof(hdr_)) == sizeof(hdr_) && hdr_.magic == MAGIC && hdr_.head < EVENT_LOG_CAPACITY &&
       hdr_.count <= EVENT_LOG_CAPACITY) {
     f.close();

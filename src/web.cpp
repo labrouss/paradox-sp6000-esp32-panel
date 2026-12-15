@@ -13,6 +13,7 @@
 #include <memory>
 
 #include "appconfig.h"
+#include "fsutil.h"
 #include "auth.h"
 #include "counters.h"
 #include "event_table.h"
@@ -501,10 +502,13 @@ static esp_err_t staticHandler(httpd_req_t* r) {
   if (uri.indexOf("..") >= 0) return sendErr(r, 404, "Not found");
   String path = "/www" + uri + ".gz";
   bool gz = true;
-  if (!LittleFS.exists(path)) {
+  if (!fsExists(path)) {
     path = "/www" + uri;
     gz = false;
-    if (!LittleFS.exists(path)) return sendErr(r, 404, "Not found");
+    if (!fsExists(path)) {
+      httpd_resp_set_status(r, "404 Not Found");
+      return httpd_resp_send(r, nullptr, 0);
+    }
   }
   File f = LittleFS.open(path, "r");
   if (!f) return sendErr(r, 500, "Read error");
@@ -1281,6 +1285,7 @@ static esp_err_t apiPost(httpd_req_t* r) {
 // Server start
 // ------------------------------------------------------------------------------------------------
 static String readFile(const char* p) {
+  if (!fsExists(p)) return "";
   File f = LittleFS.open(p, "r");
   if (!f) return "";
   String s = f.readString();

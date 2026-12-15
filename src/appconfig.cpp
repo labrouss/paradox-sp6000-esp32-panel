@@ -2,6 +2,8 @@
 
 #include <ArduinoJson.h>
 #include <LittleFS.h>
+
+#include "fsutil.h"
 #include <Preferences.h>
 
 #if __has_include("secrets.h")
@@ -42,6 +44,7 @@ void configBegin() {
   p.end();
 
   for (int i = 0; i < MAX_PARTITIONS; i++) appCfg.partName[i] = "";
+  if (!fsExists(APP_PATH)) return;
   File f = LittleFS.open(APP_PATH, "r");
   if (!f) return;
   JsonDocument doc;

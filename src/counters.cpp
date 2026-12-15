@@ -2,6 +2,8 @@
 
 #include <LittleFS.h>
 
+#include "fsutil.h"
+
 Counters counters;
 static const char* PATH = "/stats/counters.bin";
 static constexpr uint32_t MAGIC = 0x50584333;  // "PXC3"
@@ -39,7 +41,7 @@ int32_t Counters::localDay(time_t t, int* hour) {
 void Counters::begin() {
   d_ = (Data*)calloc(1, sizeof(Data));
   if (!d_) return;
-  File f = LittleFS.open(PATH, "r");
+  File f = fsExists(PATH) ? LittleFS.open(PATH, "r") : File();
   if (f && f.size() == sizeof(Data)) {
     f.read((uint8_t*)d_, sizeof(Data));
     if (d_->magic != MAGIC) memset(d_, 0, sizeof(Data));

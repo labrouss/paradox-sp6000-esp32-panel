@@ -165,7 +165,9 @@ void setup() {
     AppLock l;
     eventLog.append(boot);
   }
-  Serial.printf("Paradox panel %s ready, %s://%s\n", FW_VERSION, webIsHttps() ? "https" : "http", WiFi.localIP().toString().c_str());
+  IPAddress ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP() : WiFi.softAPIP();
+  Serial.printf("Paradox panel %s ready, %s://%s%s\n", FW_VERSION, webIsHttps() ? "https" : "http", ip.toString().c_str(),
+                apPassword.length() ? (" (setup AP " + WiFi.softAPSSID() + ")").c_str() : "");
 }
 
 void loop() {
