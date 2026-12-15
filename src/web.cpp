@@ -898,6 +898,8 @@ static esp_err_t otaUpload(Ctx& c) {
   bool fs = header(c.r, "X-Target") == "fs";
   size_t total = c.r->content_len;
   if (total < 1024) return sendErr(c.r, 400, "Empty upload");
+  if (!fs && total > 0x1C0000) return sendErr(c.r, 400, "Too large for the app slot (max 1.75 MB). Use firmware.bin, not full-image.bin.");
+  if (fs && total != 0x60000) return sendErr(c.r, 400, "Web UI image must be 384 KB (littlefs.bin).");
   if (fs) LittleFS.end();
   if (!Update.begin(total, fs ? U_SPIFFS : U_FLASH)) {
     if (fs) LittleFS.begin();

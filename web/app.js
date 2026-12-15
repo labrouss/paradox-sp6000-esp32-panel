@@ -764,12 +764,19 @@ async function viewSystem(v) {
 
   const upload = (target) => {
     const file = h('input', { type: 'file', accept: '.bin' });
+    const hint = h('p', { class: 'small muted', style: { margin: 0 } }, target === 'fs' ? 'Use littlefs.bin (384 KB). Note: replaces stored events, statistics and zone names/rooms.' : 'Use firmware.bin (not full-image.bin).');
     const code = h('input', { type: 'text', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code' });
     const status = h('div', { class: 'small muted' });
     openSheet(h('h2', {}, target === 'fs' ? 'Update web UI (littlefs.bin)' : 'Update firmware (firmware.bin)'),
-      h('label', { class: 'field' }, 'File', file), h('label', { class: 'field' }, 'Authenticator code', code), status,
+      h('label', { class: 'field' }, 'File', file), hint, h('label', { class: 'field' }, 'Authenticator code', code), status,
       h('button', { class: 'btn primary', onclick: async () => {
-        if (!file.files[0]) return;
+        const fl = file.files[0];
+        if (!fl) return;
+        // Catch the wrong file before uploading (full-image.bin is for USB flashing only)
+        const head = new Uint8Array(await fl.slice(0, 1).arrayBuffer());
+        if (/full-image|bootloader|partitions|boot_app0/i.test(fl.name)) { status.textContent = fl.name + ' is for USB flashing. Use ' + (target === 'fs' ? 'littlefs.bin' : 'firmware.bin') + ' from the same build.'; return; }
+        if (target === 'app' && (head[0] !== 0xE9 || fl.size > 0x1C0000)) { status.textContent = 'Not an ESP32 app image that fits the 1.75 MB slot. Use firmware.bin.'; return; }
+        if (target === 'fs' && fl.size !== 0x60000) { status.textContent = 'The web UI image must be exactly 384 KB (littlefs.bin from the same build).'; return; }
         status.textContent = 'Uploading... do not close this page.';
         try {
           const r = await fetch('/api/ota', { method: 'POST', credentials: 'same-origin', headers: { 'X-PF': '1', 'X-TOTP': code.value, 'X-Target': target, 'Content-Type': 'application/octet-stream' }, body: file.files[0] });
