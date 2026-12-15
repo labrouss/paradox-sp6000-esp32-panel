@@ -35,9 +35,9 @@ static constexpr uint16_t EE_PART_LABELS = 0x310;   // 2 x 16
 static constexpr uint16_t EE_USER_LABELS = 0x330;   // 32 x 16
 static constexpr uint16_t EE_ZONE_DEFS = 0x730;     // 32 x 3
 
-void Panel::begin(HardwareSerial* port, const char* pcPassword) {
+void Panel::begin(HardwareSerial* port, uint8_t loginMode, const char* credential) {
   port_ = port;
-  setPcPassword(pcPassword);
+  setCredential(loginMode, credential);
   port_->setRxBufferSize(512);  // must precede begin()
   port_->begin(PANEL_BAUD, SERIAL_8N1, PANEL_RX_PIN, PANEL_TX_PIN);
   for (int i = 0; i < MAX_PARTITIONS; i++) snprintf(parts_[i].label, sizeof(parts_[i].label), "Partition %d", i + 1);
@@ -65,9 +65,12 @@ void Panel::reportJunk(bool force) {
   junkReportMs_ = millis();
 }
 
-void Panel::setPcPassword(const char* pw) {
+void Panel::setCredential(uint8_t loginMode, const char* value) {
+  loginMode_ = loginMode;
+  strncpy(cred_, value ? value : "", sizeof(cred_) - 1);
+  cred_[sizeof(cred_) - 1] = 0;
   uint16_t v = 0;
-  if (px::parsePcPassword(pw, &v)) pcPassword_ = v;
+  if (px::parsePcPassword(value, &v)) pcPassword_ = v;  // also kept for PC-password mode
 }
 
 const PacketRec& Panel::packet(int newestIndex) const {
@@ -290,7 +293,7 @@ void Panel::handleFrame(const uint8_t* f) {
         Req r{};
         r.kind = RQ_START;
         r.retries = 1;
-        px::buildStart(r.frame);
+        px::buildStart(r.frame, effectiveMethod() == 1 ? 0x05 : 0x01);
         enqueue(r, true);
         state_ = LinkState::Starting;
         done = ok = true;
@@ -300,30 +303,46 @@ void Panel::handleFrame(const uint8_t* f) {
       if (t == px::R_START) {
         memcpy(startReply_, f, px::FRAME);
         px::parseStart(f, &id_);
-        devlog("Panel: start reply, product %s, panel id %04X; logging in with PC password", px::productName(id_.productId), id_.panelId);
+        devlog("Panel: start reply, product %s, panel id %04X", px::productName(id_.productId), id_.panelId);
         Req r{};
         r.kind = RQ_LOGIN;
         r.retries = 0;
-        px::buildInitialize(r.frame, startReply_, pcPassword_);
+        if (effectiveMethod() == 1) px::buildInitializeUserCode(r.frame, startReply_, cred_);
+        else px::buildInitialize(r.frame, startReply_, pcPassword_);
         enqueue(r, true);
         state_ = LinkState::LoggingIn;
+        devlog("Panel: logging in with %s%s", effectiveMethod() == 1 ? "user PIN" : "PC password", loginMode_ == 2 ? " (auto)" : "");
         done = ok = true;
       }
       break;
     case RQ_LOGIN:
       if (t == px::R_LOGIN_OK) {
         done = ok = true;
+        autoFails_ = 0;
+        if (loginMode_ == 2) devlog("Panel: %s login works - staying on it", activeMethod_ == 1 ? "user-PIN" : "PC-password");
         devlog("Panel: login accepted%s", labelsLoaded_ ? "" : ", loading names and zone definitions");
         if (!labelsLoaded_) queueLabelReads();
         else { state_ = LinkState::Online; stats_.sessionStartMs = millis(); }
       } else if (t == px::R_ERROR) {
         done = true;
         stats_.lastError = f[2];
-        devlog("Panel: login rejected (0x%02X %s). Check the PC password (Settings > System). Retrying in 60 s", f[2], px::errorText(f[2]));
-        state_ = LinkState::AuthFailed;
         inFlight_ = false;
         qCount_ = 0;
-        reconnectAtMs_ = millis() + 60000;  // wrong PC password: back off for a minute
+        if (loginMode_ == 2) {
+          activeMethod_ ^= 1;              // try the other method next
+          autoFails_++;
+          bool bothTried = autoFails_ >= 2;
+          reconnectAtMs_ = millis() + (bothTried ? 60000 : 2000);
+          state_ = bothTried ? LinkState::AuthFailed : LinkState::Disconnected;
+          devlog("Panel: %s login rejected (0x%02X %s)%s", effectiveMethod() == 1 ? "PC-password" : "user-PIN", f[2], px::errorText(f[2]),
+                 bothTried ? ". Both methods failed - check the code. Retrying in 60 s" : ". Trying the other method...");
+          if (bothTried) autoFails_ = 0;
+        } else {
+          devlog("Panel: login rejected (0x%02X %s) in %s mode. Try the other login mode in Settings > System. Retrying in 60 s",
+                 f[2], px::errorText(f[2]), loginMode_ == 1 ? "user PIN" : "PC password");
+          state_ = LinkState::AuthFailed;
+          reconnectAtMs_ = millis() + 60000;
+        }
         bump();
         return;
       }

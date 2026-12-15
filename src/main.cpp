@@ -181,7 +181,7 @@ void setup() {
   panel.onCommandResult([](bool ok, uint8_t action, uint8_t arg) {
     webPushToast(ok ? "ok" : "error", ok ? "Panel accepted the command" : "Panel did not accept the command");
   });
-  panel.begin(&Serial2, sysCfg.pcPassword.c_str());
+  panel.begin(&Serial2, sysCfg.panelLoginMode, sysCfg.pcPassword.c_str());
 
   webBegin();
   mqttBegin();

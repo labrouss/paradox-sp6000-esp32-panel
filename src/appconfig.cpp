@@ -31,6 +31,7 @@ void configBegin() {
   sysCfg.wifiPass = p.getString("wpass", WIFI_PASSWORD);
   sysCfg.hostname = p.getString("host", DEFAULT_HOSTNAME);
   sysCfg.pcPassword = p.getString("pcpw", PANEL_PC_PASSWORD);
+  sysCfg.panelLoginMode = p.getUChar("loginmode", 0);
   sysCfg.tz = p.getString("tz", DEFAULT_TZ);
   sysCfg.ntp = p.getString("ntp", DEFAULT_NTP);
   sysCfg.mqttEnabled = p.getBool("mqon", false);
@@ -80,6 +81,7 @@ void sysConfigSave() {
   p.putString("wpass", sysCfg.wifiPass);
   p.putString("host", sysCfg.hostname);
   p.putString("pcpw", sysCfg.pcPassword);
+  p.putUChar("loginmode", sysCfg.panelLoginMode);
   p.putString("tz", sysCfg.tz);
   p.putString("ntp", sysCfg.ntp);
   p.putBool("mqon", sysCfg.mqttEnabled);

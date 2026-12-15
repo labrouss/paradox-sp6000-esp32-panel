@@ -20,11 +20,40 @@ void buildInitiate(uint8_t f[FRAME]) {
   finish(f);
 }
 
-void buildStart(uint8_t f[FRAME]) {
+void buildStart(uint8_t f[FRAME], uint8_t sourceId) {
   memset(f, 0, FRAME);
   f[0] = 0x5F;
   f[1] = 0x20;
-  f[33] = 0x01;  // source_id: Winload_Direct
+  f[33] = sourceId;  // 0x01 Winload_Direct, 0x05 user/keypad
+  finish(f);
+}
+
+static uint8_t hexNibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return 0;
+}
+
+uint8_t encodeUserCodePair(char hi, char lo) {
+  uint8_t v = (hexNibble(hi) << 4) | hexNibble(lo);
+  if (v < 10) v += 0xA0;  // Paradox stores a leading-zero group (00..09) as 0xA0..0xA9
+  return v;
+}
+
+void buildInitializeUserCode(uint8_t f[FRAME], const uint8_t r[FRAME], const char* code) {
+  memset(f, 0, FRAME);
+  f[0] = 0x00;
+  f[4] = r[4];                        // product_id
+  f[5] = r[5]; f[6] = r[6]; f[7] = r[7];  // firmware
+  f[8] = r[8]; f[9] = r[9];           // panel_id
+  f[10] = 0x00; f[11] = 0x00;         // PC password left blank
+  f[13] = 0x55;                       // source_method: user-code login
+  size_t n = code ? strlen(code) : 0;
+  if (n >= 2) f[14] = encodeUserCodePair(code[0], code[1]);
+  if (n >= 4) f[15] = encodeUserCodePair(code[2], code[3]);
+  if (n >= 6) f[16] = encodeUserCodePair(code[4], code[5]);
+  f[33] = 0x05;                       // source_id: user/keypad
   finish(f);
 }
 

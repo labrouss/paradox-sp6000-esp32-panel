@@ -51,9 +51,9 @@ class Panel {
   using EventCb = std::function<void(const px::LiveEvent&)>;
   using CmdCb = std::function<void(bool ok, uint8_t action, uint8_t arg)>;
 
-  void begin(HardwareSerial* port, const char* pcPassword);
+  void begin(HardwareSerial* port, uint8_t loginMode, const char* credential);
   void loop();
-  void setPcPassword(const char* pw);
+  void setCredential(uint8_t loginMode, const char* value);  // mode 0 = PC password, 1 = user PIN
 
   // Commands (queued). Return false if the queue is full or the link is not online.
   bool arm(uint8_t partition, uint8_t action);  // px::ACT_*
@@ -111,6 +111,11 @@ class Panel {
 
   HardwareSerial* port_ = nullptr;
   uint16_t pcPassword_ = 0;
+  uint8_t loginMode_ = 0;      // 0 = PC password (WinLoad), 1 = user code (keypad), 2 = auto (try both)
+  uint8_t activeMethod_ = 1;   // in auto mode, the method of the current attempt (0/1)
+  uint8_t autoFails_ = 0;      // consecutive rejections in auto mode (both methods = 2)
+  char cred_[8] = {0};         // raw credential string
+  uint8_t effectiveMethod() const { return loginMode_ == 2 ? activeMethod_ : loginMode_; }
   LinkState state_ = LinkState::Disconnected;
   px::PanelIdentity id_;
   uint8_t startReply_[px::FRAME] = {0};

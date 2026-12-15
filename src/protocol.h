@@ -14,9 +14,11 @@ bool frameValid(const uint8_t f[FRAME]);
 
 // ---- Requests (to panel) -----------------------------------------------------------------
 void buildInitiate(uint8_t f[FRAME]);                                   // 0x72
-void buildStart(uint8_t f[FRAME]);                                      // 0x5F 0x20
+void buildStart(uint8_t f[FRAME], uint8_t sourceId = 0x01);              // 0x5F 0x20
 // Uses product/firmware/panel id echoed from the StartCommunication reply.
-void buildInitialize(uint8_t f[FRAME], const uint8_t startReply[FRAME], uint16_t pcPassword);  // 0x00
+void buildInitialize(uint8_t f[FRAME], const uint8_t startReply[FRAME], uint16_t pcPassword);  // 0x00, WinLoad/PC-password login
+// User-code login (maragelis/ParadoxMqtt32 style): PC password zeroed, PIN in the user-code field, method 0x55, source 0x05.
+void buildInitializeUserCode(uint8_t f[FRAME], const uint8_t startReply[FRAME], const char* userCode);
 void buildReadEeprom(uint8_t f[FRAME], uint16_t address);              // 0x50
 inline void buildReadStatus(uint8_t f[FRAME], uint8_t block) { buildReadEeprom(f, 0x8000 + block); }
 void buildAction(uint8_t f[FRAME], uint8_t action, uint8_t argument);  // 0x40
@@ -25,6 +27,8 @@ void buildClose(uint8_t f[FRAME]);                                      // 0x70
 
 // "1234" (hex digits as typed in the panel's PC password section) -> 0x1234
 bool parsePcPassword(const char* s, uint16_t* out);
+// Encode one 2-digit group of a user PIN the way the panel stores it (a 00..09 group becomes 0xA0..0xA9)
+uint8_t encodeUserCodePair(char hi, char lo);
 
 // PerformAction codes
 enum Action : uint8_t {

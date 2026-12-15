@@ -759,6 +759,7 @@ async function viewSystem(v) {
       mqttUser: f.mqttUser.value, mqttBase: f.mqttBase.value, mqttEnabled: flags.mqttEnabled, syncPanelClock: flags.syncPanelClock, bridgeAllowed: flags.bridgeAllowed };
     if (f.wifiPass.value) body.wifiPass = cleanSecret(f.wifiPass.value);
     if (f.mqttPass.value) body.mqttPass = f.mqttPass.value;
+    body.loginMode = f._loginMode ? f._loginMode() : (s.loginMode || 0);
     if (f.pcPassword.value) body.pcPassword = f.pcPassword.value;
     const r = await api('/api/system', body);
     toast(r.reboot ? 'Saved. Rebooting to join Wi-Fi...' : 'Saved', 'ok');
@@ -794,9 +795,31 @@ async function viewSystem(v) {
     h('header', { class: 'col', style: { gap: '6px' } }, h('a', { href: '#/settings', class: 'small' }, '‹ Settings'), h('h1', {}, 'System')),
     h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Network'), field('hostname', 'Hostname'), field('ssid', 'Wi-Fi network'),
       field('wifiPass', 'Wi-Fi password (leave empty to keep; spaces are kept exactly)', 'password', Object.assign({ value: '' }, LITERAL))),
-    h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Panel'),
-      field('pcPassword', s.pcPasswordSet ? 'PC password (set; leave empty to keep)' : 'PC password (4 hex digits)', 'password', { value: '', maxlength: '4' }),
-      flagRow('syncPanelClock', 'Sync panel clock daily'), flagRow('bridgeAllowed', 'Allow serial bridge when port is released')),
+    (function () {
+      const pstate = { mode: s.loginMode || 0 };
+      f.pcPassword = h('input', { type: 'password', value: '', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', inputmode: 'numeric' });
+      const credLabel = h('span', {});
+      const modeBox = h('div');
+      const note = h('p', { class: 'small muted', style: { margin: 0 } });
+      const draw = () => {
+        f.pcPassword.maxLength = pstate.mode === 1 ? 6 : 4;
+        f.pcPassword.placeholder = pstate.mode === 1 ? 'your 4 or 6 digit panel code' : pstate.mode === 2 ? 'your 4-digit code' : '4 hex digits';
+        const labels = { 0: ['PC password (4 hex digits)', 'PC password (set; leave empty to keep)'],
+          1: ['User PIN (your keypad code, 4 or 6 digits)', 'User PIN (set; leave empty to keep)'],
+          2: ['Code to try (4 digits)', 'Code (set; leave empty to keep)'] };
+        credLabel.textContent = labels[pstate.mode][s.credentialSet ? 1 : 0];
+        note.textContent = pstate.mode === 1 ? 'Logs in with your keypad user code (ParadoxMqtt32 style). No installer code or PC password needed.'
+          : pstate.mode === 2 ? 'Tries PC-password and user-PIN login in turn until one is accepted. Good when you are not sure which your panel wants.'
+          : 'Logs in as WinLoad with the panel PC password (section 911).';
+        modeBox.replaceChildren(seg([[0, 'PC password'], [1, 'User PIN'], [2, 'Auto']], pstate.mode, (m) => { pstate.mode = m; draw(); }));
+      };
+      draw();
+      f._loginMode = () => pstate.mode;
+      return h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Panel login'),
+        h('div', { class: 'col' }, h('span', { class: 'small muted' }, 'How the ESP signs in to the panel'), modeBox), note,
+        h('label', { class: 'field' }, credLabel, f.pcPassword),
+        flagRow('syncPanelClock', 'Sync panel clock daily'), flagRow('bridgeAllowed', 'Allow serial bridge when port is released'));
+    })(),
     h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Time'), field('tz', 'Time zone (POSIX TZ string)'), field('ntp', 'NTP server')),
     h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'MQTT (push only)'), flagRow('mqttEnabled', 'Publish events and state'),
       field('mqttHost', 'Broker host'), field('mqttPort', 'Port', 'number'), field('mqttUser', 'Username'), field('mqttPass', 'Password (leave empty to keep)', 'password', { value: '' }),

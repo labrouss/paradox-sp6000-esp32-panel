@@ -5,7 +5,8 @@
 
 struct SysConfig {
   String ssid, wifiPass, hostname;
-  String pcPassword;          // panel PC password, 4 hex digits (section 911 on SP/MG)
+  uint8_t panelLoginMode = 0;  // 0 = PC password (WinLoad), 1 = user code / PIN (keypad login)
+  String pcPassword;          // the panel credential: PC password (mode 0) or user PIN (mode 1)
   String tz, ntp;
   bool mqttEnabled = false;
   String mqttHost, mqttUser, mqttPass, mqttBase;

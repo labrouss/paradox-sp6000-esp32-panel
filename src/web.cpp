@@ -915,7 +915,8 @@ static esp_err_t apiGet(httpd_req_t* r) {
     d["mqttBase"] = sysCfg.mqttBase;
     d["syncPanelClock"] = sysCfg.syncPanelClock;
     d["bridgeAllowed"] = sysCfg.wsBridgeAllowed;
-    d["pcPasswordSet"] = sysCfg.pcPassword.length() == 4;
+    d["loginMode"] = sysCfg.panelLoginMode;  // 0 = PC password, 1 = user PIN
+    d["credentialSet"] = sysCfg.pcPassword.length() >= 4;
     return sendJson(r, d);
   }
   return sendErr(r, 404, "Unknown endpoint");
@@ -1257,12 +1258,27 @@ static esp_err_t apiPost(httpd_req_t* r) {
     if (b["mqttBase"].is<const char*>()) sysCfg.mqttBase = (const char*)b["mqttBase"];
     if (b["syncPanelClock"].is<bool>()) sysCfg.syncPanelClock = b["syncPanelClock"];
     if (b["bridgeAllowed"].is<bool>()) sysCfg.wsBridgeAllowed = b["bridgeAllowed"];
+    bool credChanged = false;
+    if (b["loginMode"].is<int>()) { uint8_t m = (int)b["loginMode"]; if (m > 2) m = 0; if (m != sysCfg.panelLoginMode) { sysCfg.panelLoginMode = m; credChanged = true; } }
     if (b["pcPassword"].is<const char*>() && strlen(b["pcPassword"])) {
+      const char* pw = b["pcPassword"];
+      size_t len = strlen(pw);
       uint16_t v;
-      if (!px::parsePcPassword(b["pcPassword"], &v) || strlen(b["pcPassword"]) != 4) return sendErr(r, 400, "PC password: 4 hex digits");
-      sysCfg.pcPassword = (const char*)b["pcPassword"];
+      if (sysCfg.panelLoginMode == 0) {
+        if (!px::parsePcPassword(pw, &v) || len != 4) return sendErr(r, 400, "PC password: 4 hex digits");
+      } else if (sysCfg.panelLoginMode == 1) {
+        if (len != 4 && len != 6) return sendErr(r, 400, "User PIN: 4 or 6 digits");
+        for (size_t i = 0; i < len; i++) if (pw[i] < '0' || pw[i] > '9') return sendErr(r, 400, "User PIN: digits only");
+      } else {  // auto: a 4-digit value usable as either (hex ok)
+        if (len != 4) return sendErr(r, 400, "Auto mode: enter a 4-digit code");
+        if (!px::parsePcPassword(pw, &v)) return sendErr(r, 400, "Auto mode: 0-9 or A-F only");
+      }
+      sysCfg.pcPassword = pw;
+      credChanged = true;
+    }
+    if (credChanged) {
       AppLock l;
-      panel.setPcPassword(sysCfg.pcPassword.c_str());
+      panel.setCredential(sysCfg.panelLoginMode, sysCfg.pcPassword.c_str());
       panel.reconnect();
     }
     sysConfigSave();

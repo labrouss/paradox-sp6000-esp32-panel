@@ -86,6 +86,7 @@ Keep the repository **private** if you ever bake a certificate or `secrets.h` in
 | Layer | What it does |
 |---|---|
 | Transport | HTTPS on the ESP32 (self-signed, max ~3 browser connections) or HTTP behind your proxy. LAN/VPN only — never port-forward. |
+| Panel login | Two methods, selectable in Settings › System: **PC password** (WinLoad-style, section [911]) or **user PIN** (keypad code, ParadoxMqtt32-style, needs no installer/PC password), plus **Auto** which tries both. |
 | Sign-in | PBKDF2-SHA256 passwords, TOTP (RFC 6238, ±30 s, replay-protected), 8 single-use recovery codes, trusted-device cookie (30 days) |
 | Lockout | 5 failures per account → 15 min; per-IP limit as well; PIN 3 tries → 60 s |
 | Sessions | 128-bit random token, `HttpOnly; Secure; SameSite=Strict`, 12 h idle timeout, "sign out everywhere" |
@@ -93,6 +94,18 @@ Keep the repository **private** if you ever bake a certificate or `secrets.h` in
 | CSRF / XSS | Custom `X-PF` header on all POSTs, strict Content-Security-Policy, no inline scripts/styles, text-only rendering |
 | Admin-only | System settings, users, OTA (+ authenticator code), releasing the serial port |
 | MQTT | Publish only (state + events); no control topics |
+
+## 4a. Panel login: PC password vs user PIN
+
+The panel checks a credential before it accepts a serial session. Two schemes work on SP/MG:
+
+| Mode | What it sends | When to use |
+|---|---|---|
+| **PC password** | Section [911] value, as WinLoad/PAI | You know the PC password |
+| **User PIN** | A normal keypad user code, blank PC password (the ParadoxMqtt32 method) | You only have a user/master code — no installer access needed |
+| **Auto** | Tries PC-password then user-PIN each cycle until one is accepted | You are not sure which your panel wants |
+
+Set it in **Settings › System › Panel login**. The Device log shows which method is being tried and which one succeeds. A user PIN of `0000` is encoded as the panel expects (a `00`-`09` digit group becomes `0xA0`-`0xA9`).
 
 ## 5. Releasing the port for BabyWare / PAI
 
