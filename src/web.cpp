@@ -5,6 +5,7 @@
 #include <Update.h>
 #include <WiFi.h>
 #include <esp_http_server.h>
+#include <stdarg.h>
 #include <esp_idf_version.h>
 #include <esp_system.h>
 #include <lwip/sockets.h>
@@ -717,6 +718,118 @@ static void diagJson(JsonDocument& d, int packets) {
   }
 }
 
+
+// One-shot human-readable diagnostic summary (Diagnostics > Download summary)
+static String diagSummary() {
+  AppLock l;
+  String o;
+  o.reserve(16000);
+  char b[180];
+  auto line = [&](const char* t) { o += t; o += "\n"; };
+  auto f = [&](const char* fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(b, sizeof(b), fmt, a); va_end(a); o += b; o += "\n"; };
+
+  time_t now = time(nullptr);
+  char ts[32] = "unknown";
+  if (clockValid()) { struct tm lt; localtime_r(&now, &lt); strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &lt); }
+  line("Paradox ESP32 Operator Panel - Diagnostic Summary");
+  f("Generated   : %s%s", ts, clockValid() ? "" : " (NTP clock not set)");
+
+  line("");
+  line("== Device ==");
+  f("Firmware    : %s (built %s)", FW_VERSION, __DATE__ " " __TIME__);
+  f("Uptime      : %lu s", (unsigned long)(millis() / 1000));
+  f("Reset reason: %d", (int)esp_reset_reason());
+  f("Free heap   : %u KB (min %u KB)", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024));
+  f("Storage     : %u / %u KB used", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
+  f("Stored events: %lu", (unsigned long)eventLog.count());
+
+  line("");
+  line("== Network ==");
+  f("Hostname    : %s", sysCfg.hostname.c_str());
+  f("Wi-Fi       : %s  %d dBm  ch %d", WiFi.SSID().c_str(), WiFi.RSSI(), WiFi.channel());
+  f("IP / MAC    : %s / %s", WiFi.localIP().toString().c_str(), WiFi.macAddress().c_str());
+  f("HTTPS       : %s", webIsHttps() ? "yes" : "no (plain HTTP)");
+  f("MQTT        : %s", sysCfg.mqttEnabled ? "enabled" : "off");
+
+  line("");
+  line("== Panel ==");
+  const auto& id = panel.identity();
+  f("Model/label : %s / %s", px::productName(id.productId), id.model);
+  f("Firmware    : %u.%02u build %u", id.fwVersion, id.fwRevision, id.fwBuild);
+  f("Panel ID    : %04X", id.panelId);
+  f("Login mode  : %s", sysCfg.panelLoginMode == 1 ? "user PIN" : sysCfg.panelLoginMode == 2 ? "auto" : "PC password");
+  f("Link state  : %s", linkStateName(panel.state()));
+  f("Labels loaded: %s", panel.labelsLoaded() ? "yes" : "no");
+  f("Partition base: %d", panel.partitionsZeroBased() ? 0 : 1);
+  const auto& st = panel.status();
+  f("Power       : bus %.1f V  battery %.1f V  dc %.1f V", st.vdc, st.battery, st.dc);
+  f("Panel clock : %04d-%02d-%02d %02d:%02d", st.panelYear, st.panelMonth, st.panelDay, st.panelHour, st.panelMinute);
+  {
+    String tr;
+    for (int bi = 0; bi < 5; bi++)
+      for (int bit = 0; bit < 8; bit++)
+        if (st.troubles[bi] & (1 << bit)) { const char* n = px::troubleName(bi, bit); if (n) { if (tr.length()) tr += ", "; tr += n; } }
+    f("Troubles    : %s", tr.length() ? tr.c_str() : "none");
+  }
+
+  line("");
+  line("== Serial link health ==");
+  const auto& ls = panel.stats();
+  f("Packets RX/TX: %lu / %lu", (unsigned long)ls.rx, (unsigned long)ls.tx);
+  f("Raw bytes   : %lu (%lu unusable)", (unsigned long)ls.rxBytes, (unsigned long)ls.discardedBytes);
+  f("Checksum err: %lu", (unsigned long)ls.checksumErrors);
+  f("Timeouts    : %lu", (unsigned long)ls.timeouts);
+  f("Re-logins   : %lu", (unsigned long)ls.relogins);
+  f("Avg response: %lu ms", ls.respCount ? (unsigned long)(ls.respTotalMs / ls.respCount) : 0);
+  f("Last error  : %s", ls.lastError ? px::errorText(ls.lastError) : "-");
+
+  line("");
+  line("== Partitions ==");
+  for (int p = 0; p < MAX_PARTITIONS; p++) {
+    int zc = 0;
+    for (int z = 0; z < MAX_ZONES; z++) if (panel.zone(z).enabled() && panel.zone(z).partition == p + 1) zc++;
+    if (zc == 0 && p > 0) continue;
+    const auto& ps = panel.partition(p).st;
+    const char* mode = ps.stay ? "stay" : ps.sleep ? "sleep" : ps.arm ? "full" : "disarmed";
+    String name = appCfg.partName[p].length() ? appCfg.partName[p] : String(panel.partition(p).label);
+    f("P%d %-14s %-9s zones=%d alarm=%d ready=%d", p + 1, name.c_str(), mode, zc, ps.alarm, ps.ready);
+  }
+
+  line("");
+  line("== Zones ==");
+  line("id name                 part def                state");
+  for (int z = 0; z < MAX_ZONES; z++) {
+    const ZoneInfo& zi = panel.zone(z);
+    if (!zi.enabled()) continue;
+    String name = appCfg.zones[z].name.length() ? appCfg.zones[z].name : String(zi.label);
+    const char* state = zi.alarm ? "ALARM" : zi.tamper ? "tamper" : zi.bypassed ? "bypassed" : zi.open ? "open" : "closed";
+    f("%02d %-20s P%d   %-18s %s", z + 1, name.c_str(), zi.partition, px::zoneDefinitionName(zi.definition), state);
+  }
+
+  line("");
+  line("== Recent device log ==");
+  devlogRead(0, [&](const DevLogLine& dl) {
+    char pre[20];
+    if (dl.ts) { time_t t = dl.ts; struct tm lt; localtime_r(&t, &lt); strftime(pre, sizeof(pre), "%H:%M:%S", &lt); }
+    else snprintf(pre, sizeof(pre), "+%lus", (unsigned long)(dl.ms / 1000));
+    o += pre; o += " "; o += dl.text; o += "\n";
+  });
+
+  line("");
+  line("== Recent panel frames (newest first, login masked) ==");
+  int n = panel.packetCount();
+  if (n > 24) n = 24;
+  for (int i = 0; i < n; i++) {
+    const PacketRec& pr = panel.packet(i);
+    if (pr.tx && pr.data[0] == 0x00) { f("%6lums %s login frame (hidden)", (unsigned long)(millis() - pr.ms), pr.tx ? "TX" : "RX"); continue; }
+    char hex[px::FRAME * 3 + 1];
+    for (size_t k = 0; k < px::FRAME; k++) snprintf(hex + k * 3, 4, "%02X ", pr.data[k]);
+    hex[px::FRAME * 3 - 1] = 0;
+    f("%6lums %s %s", (unsigned long)(millis() - pr.ms), pr.tx ? "TX" : "RX", hex);
+  }
+  return o;
+}
+
 static esp_err_t apiGet(httpd_req_t* r) {
   Ctx c;
   c.r = r;
@@ -830,7 +943,15 @@ static esp_err_t apiGet(httpd_req_t* r) {
     diagJson(d, queryParam(r, "packets").length() ? queryParam(r, "packets").toInt() : 20);
     return sendJson(r, d);
   }
-  if (uri == "/api/diag/report") {
+  if (uri == "/api/diag/summary.txt") {
+    if (!isAdmin(c)) return sendErr(r, 403, "Admin only");
+    String out = diagSummary();
+    httpd_resp_set_type(r, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"paradox-summary.txt\"");
+    securityHeaders(r);
+    return httpd_resp_send(r, out.c_str(), out.length());
+  }
+    if (uri == "/api/diag/report") {
     JsonDocument d;
     diagJson(d, PACKET_RING_SIZE);
     String s;

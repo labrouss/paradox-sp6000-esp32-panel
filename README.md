@@ -11,6 +11,7 @@ Wi-Fi operator panel for a Paradox Spectra/Magellan alarm (built for an **SP6000
 * Zones & partitions: names, rooms, groups, Home visibility (panel programming stays read-only)
 * Diagnostics: link health, packet monitor, panel + ESP info, downloadable report
 * **Device log** in the browser (Settings › Device log): live copy of the USB serial output, including a step-by-step account of the panel session, unusable bytes, echoes, Wi-Fi, MQTT and web events
+* **Download summary** (Diagnostics): one text file summarizing device, network, panel, link health, zones, partitions, troubles, recent log and recent frames — the thing to share when asking for help
 * OTA updates for firmware and web UI (need an authenticator code), MQTT push (no commands over MQTT)
 * OLED: rotating pages (alarm state, network, panel link, firmware/uptime), alarm override, first-run setup code
 
