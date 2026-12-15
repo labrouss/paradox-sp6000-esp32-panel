@@ -6,6 +6,7 @@
 
 #include "appconfig.h"
 #include "auth.h"
+#include "devlog.h"
 #include "panel.h"
 
 static WiFiClient net;
@@ -55,7 +56,11 @@ void mqttLoop() {
     bool ok = sysCfg.mqttUser.length()
                   ? mq.connect(id.c_str(), sysCfg.mqttUser.c_str(), sysCfg.mqttPass.c_str(), will.c_str(), 0, true, "offline")
                   : mq.connect(id.c_str(), will.c_str(), 0, true, "offline");
-    if (!ok) return;
+    if (!ok) {
+      devlog("MQTT: connect to %s:%u failed (state %d)", sysCfg.mqttHost.c_str(), sysCfg.mqttPort, mq.state());
+      return;
+    }
+    devlog("MQTT: connected to %s:%u", sysCfg.mqttHost.c_str(), sysCfg.mqttPort);
     mq.publish(will.c_str(), "online", true);
     lastStateV = 0;
   }

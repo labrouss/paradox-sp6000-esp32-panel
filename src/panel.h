@@ -36,6 +36,7 @@ struct PacketRec {
 };
 
 struct LinkStats {
+  uint32_t rxBytes = 0, discardedBytes = 0;
   uint32_t rx = 0, tx = 0, checksumErrors = 0, timeouts = 0, relogins = 0, errors = 0;
   uint32_t lastRxMs = 0, sessionStartMs = 0;
   uint32_t respTotalMs = 0, respCount = 0;
@@ -129,6 +130,10 @@ class Panel {
   int consecutiveTimeouts_ = 0;
   uint32_t nextPollMs_ = 0, reconnectAtMs_ = 0, releaseUntil_ = 0;
   uint8_t pollIdx_ = 0;
+  uint8_t junk_[16];
+  int junkLen_ = 0;
+  uint32_t junkReportMs_ = 0, junkSince_ = 0, handshakeFails_ = 0;
+  void reportJunk(bool force);
   int pendingLabelReads_ = 0;
 
   ZoneInfo zones_[MAX_ZONES];

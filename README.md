@@ -10,6 +10,7 @@ Wi-Fi operator panel for a Paradox Spectra/Magellan alarm (built for an **SP6000
 * **Trigger counters** per zone per hour/day/month, CSV export — counted whatever the logging policy
 * Zones & partitions: names, rooms, groups, Home visibility (panel programming stays read-only)
 * Diagnostics: link health, packet monitor, panel + ESP info, downloadable report
+* **Device log** in the browser (Settings › Device log): live copy of the USB serial output, including a step-by-step account of the panel session, unusable bytes, echoes, Wi-Fi, MQTT and web events
 * OTA updates for firmware and web UI (need an authenticator code), MQTT push (no commands over MQTT)
 * OLED: rotating pages (alarm state, network, panel link, firmware/uptime), alarm override, first-run setup code
 

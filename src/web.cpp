@@ -16,6 +16,7 @@
 #include "fsutil.h"
 #include "auth.h"
 #include "counters.h"
+#include "devlog.h"
 #include "event_table.h"
 #include "eventlog.h"
 #include "panel.h"
@@ -180,6 +181,10 @@ static String userName(int u) {
 
 static void logWeb(uint8_t major, uint8_t minor, const String& who, uint8_t partition = 0, uint8_t zone = 0) {
   LogRec r{};
+  r.major = major;
+  r.minor = minor;
+  strncpy(r.label, who.c_str(), sizeof(r.label));
+  devlog("Web: %s", formatEvent(r).c_str());
   r.ts = nowEpoch();
   r.major = major;
   r.minor = minor;
@@ -607,6 +612,8 @@ static void diagJson(JsonDocument& d, int packets) {
   link["sessionSec"] = panel.state() == LinkState::Online ? (millis() - s.sessionStartMs) / 1000 : 0;
   link["lastRxMs"] = s.lastRxMs ? millis() - s.lastRxMs : -1;
   link["avgResponseMs"] = s.respCount ? s.respTotalMs / s.respCount : 0;
+  link["rxBytes"] = s.rxBytes;
+  link["discardedBytes"] = s.discardedBytes;
   link["rx"] = s.rx;
   link["tx"] = s.tx;
   link["checksumErrors"] = s.checksumErrors;
@@ -832,6 +839,37 @@ static esp_err_t apiGet(httpd_req_t* r) {
     httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"paradox-diagnostics.json\"");
     securityHeaders(r);
     return httpd_resp_send(r, s.c_str(), s.length());
+  }
+  if (uri == "/api/log" || uri == "/api/log.txt") {
+    if (!isAdmin(c)) return sendErr(r, 403, "Admin only");
+    uint32_t after = (uint32_t)queryParam(r, "after").toInt();
+    if (uri == "/api/log.txt") {
+      String out;
+      devlogRead(0, [&](const DevLogLine& l) {
+        char pre[40];
+        if (l.ts) { time_t t = l.ts; struct tm lt; localtime_r(&t, &lt); strftime(pre, sizeof(pre), "%Y-%m-%d %H:%M:%S ", &lt); }
+        else snprintf(pre, sizeof(pre), "[%10lu ms] ", (unsigned long)l.ms);
+        out += pre;
+        out += l.text;
+        out += "\n";
+      });
+      httpd_resp_set_type(r, "text/plain; charset=utf-8");
+      httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"paradox-device-log.txt\"");
+      securityHeaders(r);
+      return httpd_resp_send(r, out.c_str(), out.length());
+    }
+    JsonDocument d;
+    JsonArray a = d["lines"].to<JsonArray>();
+    devlogRead(after, [&](const DevLogLine& l) {
+      JsonObject o = a.add<JsonObject>();
+      o["seq"] = l.seq;
+      o["ms"] = l.ms;
+      o["ts"] = l.ts;
+      o["text"] = (const char*)l.text;
+    });
+    d["last"] = devlogLastSeq();
+    d["uptimeMs"] = millis();
+    return sendJson(r, d);
   }
   if (uri == "/api/security") {
     JsonDocument d;
@@ -1159,6 +1197,11 @@ static esp_err_t apiPost(httpd_req_t* r) {
     d["minutes"] = minutes;
     return sendJson(r, d);
   }
+  if (uri == "/api/log/clear") {
+    if (!isAdmin(c)) return sendErr(r, 403, "Admin only");
+    devlogClear();
+    return sendOk(r);
+  }
   if (uri == "/api/system/reboot") {
     if (!requirePin(c)) return ESP_OK;
     logWeb(WE_REBOOT, 0, who);
@@ -1355,10 +1398,11 @@ void webBegin() {
     err = httpd_start(&h, &cfg);
   }
   if (err != ESP_OK) {
-    log_e("HTTP server failed to start: %d", err);
+    devlog("Web: server failed to start (%d)", err);
     return;
   }
   srv = h;
+  devlog("Web: %s server started%s", g_https ? "HTTPS" : "HTTP", g_https ? "" : (g_cert.length() ? " (HTTPS failed to start)" : " (no certificate in /cert)"));
 #ifdef CONFIG_HTTPD_WS_SUPPORT
   httpd_uri_t ws = {};
   ws.uri = "/ws";

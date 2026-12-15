@@ -11,6 +11,7 @@
 #include "auth.h"
 #include "config.h"
 #include "counters.h"
+#include "devlog.h"
 #include "display.h"
 #include "event_table.h"
 #include "eventlog.h"
@@ -125,11 +126,11 @@ static void processEvent(const px::LiveEvent& ev) {
 static void startWifi() {
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
     g_wifiReason = info.wifi_sta_disconnected.reason;
-    Serial.printf("Wi-Fi: disconnected, reason %u (%s)\n", g_wifiReason, wifiLastError().c_str());
+    devlog("Wi-Fi: disconnected, reason %u (%s)\n", g_wifiReason, wifiLastError().c_str());
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) {
     g_wifiReason = 0;
-    Serial.printf("Wi-Fi: connected, IP %s, RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    devlog("Wi-Fi: connected, IP %s, RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
   }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
 
   WiFi.persistent(false);
@@ -137,7 +138,7 @@ static void startWifi() {
   if (sysCfg.ssid.length()) {
     int spaces = 0;
     for (unsigned i = 0; i < sysCfg.wifiPass.length(); i++) spaces += sysCfg.wifiPass[i] == ' ';
-    Serial.printf("Wi-Fi: connecting to '%s' (password %u characters, %d spaces)\n", sysCfg.ssid.c_str(), (unsigned)sysCfg.wifiPass.length(), spaces);
+    devlog("Wi-Fi: connecting to '%s' (password %u characters, %d spaces)\n", sysCfg.ssid.c_str(), (unsigned)sysCfg.wifiPass.length(), spaces);
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);
@@ -145,7 +146,7 @@ static void startWifi() {
     uint32_t t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < 30000) delay(250);
     if (WiFi.status() == WL_CONNECTED) return;
-    Serial.printf("Wi-Fi: could not join '%s' (%s), starting setup access point\n", sysCfg.ssid.c_str(), wifiLastError().c_str());
+    devlog("Wi-Fi: could not join '%s' (%s), starting setup access point\n", sysCfg.ssid.c_str(), wifiLastError().c_str());
   }
   // No (working) Wi-Fi: first-run access point. Credentials are shown on the OLED.
   char pw[9];
@@ -159,8 +160,10 @@ static void startWifi() {
 
 void setup() {
   Serial.begin(115200);
+  devlogBegin();
+  devlog("Boot: firmware %s, reset reason %d", FW_VERSION, (int)esp_reset_reason());
   appLockInit();
-  if (!LittleFS.begin(true)) Serial.println("LittleFS mount failed");
+  if (!LittleFS.begin(true)) devlog("LittleFS mount failed");
   configBegin();
   displayBegin();
   auth.begin();
@@ -194,7 +197,7 @@ void setup() {
     eventLog.append(boot);
   }
   IPAddress ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP() : WiFi.softAPIP();
-  Serial.printf("Paradox panel %s ready, %s://%s%s\n", FW_VERSION, webIsHttps() ? "https" : "http", ip.toString().c_str(),
+  devlog("Paradox panel %s ready, %s://%s%s\n", FW_VERSION, webIsHttps() ? "https" : "http", ip.toString().c_str(),
                 apPassword.length() ? (" (setup AP " + WiFi.softAPSSID() + ")").c_str() : "");
 }
 
@@ -248,6 +251,7 @@ void loop() {
   counters.loop();
 
   if (rebootAt && (int32_t)(millis() - rebootAt) >= 0) {
+    devlog("Rebooting");
     displayMessage("Rebooting", "", 5000);
     displayLoop();
     counters.flush();

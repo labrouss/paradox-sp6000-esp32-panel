@@ -1,5 +1,7 @@
 #include "panel.h"
 
+#include "devlog.h"
+
 #include <time.h>
 
 #include "freertos/FreeRTOS.h"
@@ -42,6 +44,25 @@ void Panel::begin(HardwareSerial* port, const char* pcPassword) {
   for (int i = 0; i < MAX_ZONES; i++) snprintf(zones_[i].label, sizeof(zones_[i].label), "Zone %d", i + 1);
   for (int i = 0; i < MAX_PGMS; i++) snprintf(pgms_[i].label, sizeof(pgms_[i].label), "Output %d", i + 1);
   reconnectAtMs_ = millis() + 1000;
+  devlog("Panel: UART2 %d baud 8N1, RX GPIO%d, TX GPIO%d", PANEL_BAUD, PANEL_RX_PIN, PANEL_TX_PIN);
+}
+
+static const char* reqName(uint8_t kind) {
+  static const char* N[] = {"Initiate", "Start", "Login", "EEPROM read", "Status read", "Action", "Set time", "Close"};
+  return kind < 8 ? N[kind] : "?";
+}
+
+// Bytes that never formed a valid 37-byte frame: typical of swapped Tx/Rx, wrong baud rate or noise
+void Panel::reportJunk(bool force) {
+  if (stats_.discardedBytes == junkSince_) return;
+  if (!force && millis() - junkReportMs_ < 10000) return;
+  char hex[16 * 3 + 1] = "";
+  for (int i = 0; i < junkLen_; i++) snprintf(hex + i * 3, 4, "%02X ", junk_[i]);
+  devlog("Panel: %lu byte(s) without a valid frame (bad checksum / out of sync). First: %s",
+         (unsigned long)(stats_.discardedBytes - junkSince_), hex);
+  junkSince_ = stats_.discardedBytes;
+  junkLen_ = 0;
+  junkReportMs_ = millis();
 }
 
 void Panel::setPcPassword(const char* pw) {
@@ -97,6 +118,9 @@ void Panel::startSession() {
   inFlight_ = false;
   rxLen_ = 0;
   state_ = LinkState::Initiating;
+  if (handshakeFails_ < 3 || handshakeFails_ % 12 == 0)
+    devlog("Panel: sending Initiate communication (attempt %lu, %lu bytes received so far)", (unsigned long)handshakeFails_ + 1,
+           (unsigned long)stats_.rxBytes);
   Req r{};
   r.kind = RQ_INITIATE;
   r.retries = 1;
@@ -109,6 +133,7 @@ void Panel::dropSession(bool countRelogin) {
   qCount_ = 0;
   inFlight_ = false;
   if (countRelogin) stats_.relogins++;
+  if (state_ == LinkState::Online) devlog("Panel: session lost, reconnecting in %d s", PANEL_RECONNECT_DELAY_MS / 1000);
   if (state_ != LinkState::Released && state_ != LinkState::AuthFailed) state_ = LinkState::Disconnected;
   reconnectAtMs_ = millis() + PANEL_RECONNECT_DELAY_MS;
   bump();
@@ -180,6 +205,11 @@ void Panel::handleEeprom(uint16_t addr, const uint8_t* d) {
       zones_[z].partition = (p >= 1 && p <= MAX_PARTITIONS) ? p : 1;
     }
     labelsLoaded_ = true;
+    {
+      int en = 0;
+      for (int z = 0; z < MAX_ZONES; z++) en += zones_[z].enabled();
+      devlog("Panel: online. %d zones enabled, partition byte base %d", en, zeroBasedPart_ ? 0 : 1);
+    }
     labelsEpoch_ = (uint32_t)time(nullptr);
     state_ = LinkState::Online;
     stats_.sessionStartMs = millis();
@@ -220,6 +250,15 @@ void Panel::applyStatus(uint8_t block, const uint8_t* d) {
 }
 
 void Panel::handleFrame(const uint8_t* f) {
+  // Our own request coming back means Tx and Rx are connected together somewhere
+  if (inFlight_ && memcmp(f, cur_.frame, px::FRAME) == 0) {
+    static uint32_t lastEchoLog = 0;
+    if (!lastEchoLog || millis() - lastEchoLog > 30000) {
+      devlog("Panel: received our own %s request back (echo). Tx and Rx are shorted together or both on the same J1 pin.", reqName(cur_.kind));
+      lastEchoLog = millis();
+    }
+    return;
+  }
   stats_.rx++;
   stats_.lastRxMs = millis();
   logPacket(f, false);
@@ -245,6 +284,9 @@ void Panel::handleFrame(const uint8_t* f) {
     case RQ_INITIATE:
       if (t == px::R_INITIATE) {
         px::parseInitiate(f, &id_);
+        handshakeFails_ = 0;
+        devlog("Panel: answered! %s (label '%s') firmware %u.%02u build %u", px::productName(id_.productId), id_.model, id_.fwVersion,
+               id_.fwRevision, id_.fwBuild);
         Req r{};
         r.kind = RQ_START;
         r.retries = 1;
@@ -258,6 +300,7 @@ void Panel::handleFrame(const uint8_t* f) {
       if (t == px::R_START) {
         memcpy(startReply_, f, px::FRAME);
         px::parseStart(f, &id_);
+        devlog("Panel: start reply, product %s, panel id %04X; logging in with PC password", px::productName(id_.productId), id_.panelId);
         Req r{};
         r.kind = RQ_LOGIN;
         r.retries = 0;
@@ -270,11 +313,13 @@ void Panel::handleFrame(const uint8_t* f) {
     case RQ_LOGIN:
       if (t == px::R_LOGIN_OK) {
         done = ok = true;
+        devlog("Panel: login accepted%s", labelsLoaded_ ? "" : ", loading names and zone definitions");
         if (!labelsLoaded_) queueLabelReads();
         else { state_ = LinkState::Online; stats_.sessionStartMs = millis(); }
       } else if (t == px::R_ERROR) {
         done = true;
         stats_.lastError = f[2];
+        devlog("Panel: login rejected (0x%02X %s). Check the PC password (Settings > System). Retrying in 60 s", f[2], px::errorText(f[2]));
         state_ = LinkState::AuthFailed;
         inFlight_ = false;
         qCount_ = 0;
@@ -309,6 +354,7 @@ void Panel::handleFrame(const uint8_t* f) {
     done = true;
     stats_.errors++;
     stats_.lastError = f[2];
+    devlog("Panel: error reply to %s: 0x%02X %s", reqName(cur_.kind), f[2], px::errorText(f[2]));
     if (f[2] == 0x10) {  // panel not connected: session expired
       inFlight_ = false;
       dropSession(true);
@@ -338,9 +384,17 @@ void Panel::onTimeout() {
     return;
   }
   inFlight_ = false;
+  if (cur_.kind == RQ_ACTION) devlog("Panel: no reply to action 0x%02X (arg %u)", cur_.action, cur_.arg);
   if (cur_.kind == RQ_ACTION && cmdCb_) cmdCb_(false, cur_.action, cur_.arg);
   if (cur_.kind == RQ_EEPROM && pendingLabelReads_ > 0) pendingLabelReads_--;
   bool handshake = cur_.kind == RQ_INITIATE || cur_.kind == RQ_START || cur_.kind == RQ_LOGIN;
+  if (handshake) {
+    handshakeFails_++;
+    reportJunk(true);
+    if (handshakeFails_ <= 3 || handshakeFails_ % 12 == 0)
+      devlog("Panel: no reply to %s (%lu bytes received in total). Check Tx/Rx order, GND and the J1 plug.", reqName(cur_.kind),
+             (unsigned long)stats_.rxBytes);
+  }
   if (handshake || ++consecutiveTimeouts_ >= PANEL_MAX_CONSECUTIVE_TIMEOUTS) {
     consecutiveTimeouts_ = 0;
     dropSession(state_ == LinkState::Online);
@@ -363,21 +417,29 @@ void Panel::loop() {
 
   // RX: fixed 37-byte frames, resync one byte at a time on checksum failure (as PAI does)
   while (port_->available()) {
-    if (rxLen_ > 0 && now - lastByteMs_ > 250) rxLen_ = 0;  // stale partial frame
+    if (rxLen_ > 0 && now - lastByteMs_ > 250) {  // stale partial frame: count it as junk
+      for (size_t i = 0; i < rxLen_ && junkLen_ < 16; i++) junk_[junkLen_++] = rxBuf_[i];
+      stats_.discardedBytes += rxLen_;
+      rxLen_ = 0;
+    }
     lastByteMs_ = now;
     rxBuf_[rxLen_++] = (uint8_t)port_->read();
+    stats_.rxBytes++;
     if (rxLen_ == px::FRAME) {
       if (px::frameValid(rxBuf_)) {
         handleFrame(rxBuf_);
         rxLen_ = 0;
       } else {
         stats_.checksumErrors++;
+        stats_.discardedBytes++;
+        if (junkLen_ < 16) junk_[junkLen_++] = rxBuf_[0];
         memmove(rxBuf_, rxBuf_ + 1, --rxLen_);
       }
     }
   }
 
   if (inFlight_ && now - sentMs_ > PANEL_REPLY_TIMEOUT_MS) onTimeout();
+  reportJunk(false);
 
   if ((state_ == LinkState::Disconnected || state_ == LinkState::AuthFailed) && (int32_t)(now - reconnectAtMs_) >= 0) {
     startSession();
@@ -478,6 +540,7 @@ void Panel::release(uint32_t minutes) {
   inFlight_ = false;
   rxLen_ = 0;
   state_ = LinkState::Released;
+  devlog("Panel: serial port released for %lu min", (unsigned long)minutes);
   releaseUntil_ = millis() + minutes * 60000UL;
   if (releaseUntil_ == 0) releaseUntil_ = 1;
   bump();

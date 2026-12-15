@@ -180,7 +180,7 @@ function setNav(show) {
   const nav = $('#nav');
   nav.hidden = !show;
   const r = route();
-  const tab = ['zones', 'security', 'system', 'diagnostics'].includes(r) ? 'settings' : r;
+  const tab = ['zones', 'security', 'system', 'diagnostics', 'log'].includes(r) ? 'settings' : r;
   nav.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
 }
 function goLogin() {
@@ -202,13 +202,14 @@ async function boot() {
 
 function render() {
   clearInterval(S.diagTimer);
+  clearTimeout(S.logTimer);
   const r = route();
   const v = $('#view');
   if (r === 'setup') { setNav(false); return viewSetup(v); }
   if (r === 'login' || !S.state) { setNav(false); return viewLogin(v); }
   setNav(true);
   const views = { home: viewHome, events: viewEvents, stats: viewStats, settings: viewSettings, zones: viewZones,
-    security: viewSecurity, system: viewSystem, diagnostics: viewDiag };
+    security: viewSecurity, system: viewSystem, diagnostics: viewDiag, log: viewLog };
   try {
     const res = (views[r] || viewHome)(v);
     if (res && res.catch) res.catch((e) => showFatal(e.message));
@@ -573,6 +574,7 @@ function viewSettings(v) {
       navRow('#/zones', 'Zones, partitions & outputs', enabled + ' zones'),
       navRow('#/security', 'Security & users', st.me.name),
       isAdmin() ? navRow('#/system', 'System, Wi-Fi, MQTT & firmware') : null,
+      isAdmin() ? navRow('#/log', 'Device log (serial output)') : null,
       navRow('#/diagnostics', 'Diagnostics & device info', st.link.state === 'online' ? 'All OK' : st.link.state, st.link.state === 'online' ? C.green : C.amber))),
     h('section', {}, h('h2', {}, 'Panel link'), h('div', { class: 'card' },
       h('div', { class: 'kv' }, h('span', {}, 'Panel'), h('span', {}, st.link.model + ' · fw ' + st.link.fw)),
@@ -826,13 +828,15 @@ async function viewDiag(v) {
   const pmax = Math.max(1, ...L.perMinute);
   const kv = (k, val, color) => h('div', { class: 'kv' }, h('span', {}, k), h('span', { class: 'mono', style: color ? { color } : null }, val));
   mount(v, 
-    h('header', { class: 'col', style: { gap: '6px' } }, h('a', { href: '#/settings', class: 'small' }, '‹ Settings'), h('h1', {}, 'Diagnostics')),
+    h('header', { class: 'col', style: { gap: '6px' } }, h('a', { href: '#/settings', class: 'small' }, '‹ Settings'),
+      h('div', { class: 'row between' }, h('h1', {}, 'Diagnostics'), isAdmin() ? h('a', { class: 'btn', href: '#/log', style: { height: '36px', display: 'flex', alignItems: 'center', fontSize: '13px' } }, 'Device log') : null)),
     h('section', {}, h('h2', {}, 'Health'), h('div', { class: 'grid2' }, checks.map(([n, c, s]) => h('div', { class: 'card health' }, h('span', { class: 'small muted' }, n),
       h('span', { class: 'row', style: { gap: '6px', fontWeight: 600, fontSize: '13px', color: c } }, h('span', { class: 'dot', style: { background: c } }), s))))),
     h('section', {}, h('h2', {}, 'Serial link to panel'), h('div', { class: 'card' },
       kv('Session', L.state === 'online' ? 'Logged in · ' + dur(L.sessionSec) : L.state, L.state === 'online' ? C.green : C.amber),
       kv('Line', L.uart), kv('Last packet', L.lastRxMs < 0 ? 'never' : (L.lastRxMs / 1000).toFixed(1) + ' s ago'), kv('Avg response', L.avgResponseMs + ' ms'),
-      kv('Packets RX / TX', L.rx.toLocaleString() + ' / ' + L.tx.toLocaleString()), kv('Checksum errors', String(L.checksumErrors), L.checksumErrors ? C.amber : null),
+      kv('Packets RX / TX', L.rx.toLocaleString() + ' / ' + L.tx.toLocaleString()), kv('Raw bytes received', L.rxBytes.toLocaleString() + (L.discardedBytes ? ' (' + L.discardedBytes + ' unusable)' : ''), L.discardedBytes ? C.amber : null),
+      kv('Checksum errors', String(L.checksumErrors), L.checksumErrors ? C.amber : null),
       kv('Timeouts', String(L.timeouts)), kv('Re-logins', String(L.relogins)), L.lastError ? kv('Last panel error', L.lastError, C.amber) : null),
     h('div', { class: 'card pad col' }, h('div', { class: 'row between small muted' }, h('span', {}, 'Packets per minute · last 30 min'), h('span', { class: 'mono' }, 'peak ' + pmax)),
       h('div', { class: 'bars', style: { height: '56px' }, role: 'img', 'aria-label': 'Packets per minute' }, L.perMinute.map((n) => h('button', { tabindex: '-1', 'aria-hidden': 'true' }, h('span', { style: { height: (n / pmax * 100) + '%' } })))))),
@@ -854,6 +858,61 @@ async function viewDiag(v) {
       h('a', { class: 'btn', href: '/api/diag/report', download: 'paradox-diagnostics.json', style: { display: 'flex', alignItems: 'center', justifyContent: 'center' } }, 'Download report'),
       h('button', { class: 'btn danger', onclick: () => withPin('Reboot the ESP', (pin) => api('/api/system/reboot', { pin })) }, 'Reboot ESP')));
   if (!S.diagPaused) S.diagTimer = setTimeout(() => { if (route() === 'diagnostics' && !sheetOpen()) render(); }, 2000);
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Device log (what the USB serial port prints)
+// ---------------------------------------------------------------------------------------------
+function logLineText(l, uptimeMs) {
+  if (l.ts) return fmtTime(l.ts) + ':' + pad2(new Date(l.ts * 1000).getSeconds());
+  return '+' + (l.ms / 1000).toFixed(1) + 's';
+}
+function logColor(t) {
+  if (/^E \(|error|fail|reject|lost|no reply/i.test(t)) return '#FF8A8D';
+  if (/^W \(|warn|unusable|without a valid/i.test(t)) return C.amber;
+  if (/answered|accepted|online|connected/i.test(t)) return C.green;
+  return '#C3C9D2';
+}
+function viewLog(v) {
+  if (!S.log) S.log = { lines: [], last: 0, paused: false, filter: '' };
+  const L = S.log;
+  const box = h('div', { class: 'pkts', style: { maxHeight: '62vh', overflow: 'auto', fontSize: '12px', gap: '3px' }, role: 'log', 'aria-live': 'off' });
+  const filter = h('input', { type: 'text', placeholder: 'Filter (e.g. Panel, Wi-Fi, Web)', value: L.filter, 'aria-label': 'Filter log lines',
+    oninput: () => { L.filter = filter.value; draw(); } });
+  const pauseBtn = h('button', { class: 'btn', style: { height: '36px', fontSize: '13px' }, onclick: () => { L.paused = !L.paused; pauseBtn.textContent = L.paused ? 'Resume' : 'Pause'; if (!L.paused) poll(); } }, L.paused ? 'Resume' : 'Pause');
+  const draw = () => {
+    const f = L.filter.toLowerCase();
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.replaceChildren(...L.lines.filter((l) => !f || l.text.toLowerCase().includes(f)).map((l) =>
+      h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '8px' } }, h('span', { class: 'muted', style: { flex: 'none', minWidth: '64px' } }, logLineText(l)),
+        h('span', { style: { color: logColor(l.text), wordBreak: 'break-word' } }, l.text))));
+    if (!box.childNodes.length) box.append(h('span', { class: 'muted' }, 'No lines yet.'));
+    if (atBottom || L.first) { box.scrollTop = box.scrollHeight; L.first = false; }
+  };
+  const poll = async () => {
+    clearTimeout(S.logTimer);
+    if (route() !== 'log') return;
+    try {
+      const r = await api('/api/log?after=' + L.last);
+      if (r.last < L.last) { L.lines = []; L.last = 0; return poll(); }  // device rebooted: fetch from the start
+      L.lines = L.lines.concat(r.lines).slice(-500);
+      L.last = r.last;
+      draw();
+    } catch (e) { /* keep polling */ }
+    if (!L.paused && route() === 'log') S.logTimer = setTimeout(poll, 1500);
+  };
+  L.first = true;
+  mount(v,
+    h('header', { class: 'col', style: { gap: '6px' } }, h('a', { href: '#/diagnostics', class: 'small' }, '‹ Diagnostics'), h('h1', {}, 'Device log')),
+    h('p', { class: 'small muted', style: { margin: '6px 0 0' } }, 'Live copy of the USB serial output: panel link, Wi-Fi, web and system messages. Last 120 lines are kept on the device.'),
+    h('div', { class: 'row', style: { marginTop: '12px', gap: '8px' } }, h('div', { style: { flex: 1 } }, filter), pauseBtn),
+    h('section', {}, box),
+    h('div', { class: 'grid2', style: { marginTop: '12px' } },
+      h('a', { class: 'btn', href: '/api/log.txt', download: 'paradox-device-log.txt', style: { display: 'flex', alignItems: 'center', justifyContent: 'center' } }, 'Download'),
+      h('button', { class: 'btn', onclick: async () => { await api('/api/log/clear', {}); L.lines = []; L.last = 0; poll(); } }, 'Clear')));
+  draw();
+  poll();
 }
 
 document.addEventListener('DOMContentLoaded', boot);
