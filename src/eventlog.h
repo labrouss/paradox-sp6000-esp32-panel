@@ -21,6 +21,7 @@ enum LogFlags : uint8_t { LF_WEB = 0x01, LF_ARMED = 0x02 };
 enum WebEvent : uint8_t {
   WE_LOGIN = 200, WE_LOGIN_FAIL = 201, WE_COMMAND = 202, WE_OTA = 203, WE_REBOOT = 204, WE_CONFIG = 205,
   WE_RELEASE = 206, WE_LOCKOUT = 207, WE_BOOT = 208,
+  WE_TROUBLE = 210, WE_TROUBLE_RESTORED = 211,  // minor = troubleByte*8 + bit
 };
 
 class EventLog {

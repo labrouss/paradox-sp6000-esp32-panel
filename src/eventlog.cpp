@@ -6,6 +6,7 @@
 
 #include "appconfig.h"
 #include "event_table.h"
+#include "protocol.h"
 
 EventLog eventLog;
 static const char* LOG_PATH = "/log/events.bin";
@@ -81,6 +82,11 @@ static String labelOf(const LogRec& r) {
 String formatEvent(const LogRec& r) {
   String label = labelOf(r);
   if (r.major >= 200) {
+    if (r.major == WE_TROUBLE || r.major == WE_TROUBLE_RESTORED) {
+      const char* n = px::troubleName(r.minor / 8, r.minor % 8);
+      String s(n ? n : "Trouble");
+      return r.major == WE_TROUBLE_RESTORED ? s + " restored" : s;
+    }
     switch (r.major) {
       case WE_LOGIN: return "Signed in: " + label;
       case WE_LOGIN_FAIL: return "Failed sign-in: " + label;

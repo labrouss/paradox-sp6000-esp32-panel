@@ -89,6 +89,38 @@ static uint32_t eventTime(const px::LiveEvent& ev) {
   return v > 0 ? (uint32_t)v : 0;
 }
 
+static void logTrouble(int byteIndex, int bit, bool active) {
+  if (!px::troubleName(byteIndex, bit)) return;  // skip unused bits
+  LogRec r{};
+  r.ts = nowEpoch();
+  r.major = active ? WE_TROUBLE : WE_TROUBLE_RESTORED;
+  r.minor = byteIndex * 8 + bit;
+  r.cat = CAT_TROUBLE;
+  r.level = active ? 30 : 20;
+  {
+    AppLock l;
+    eventLog.append(r);
+  }
+  webPushEvent(r, true);
+  mqttPublishEvent(r, true);
+}
+
+// Troubles come from the status poll, not from pushed events, so detect changes ourselves
+static void checkTroubles() {
+  static uint8_t last[5] = {0};
+  static bool primed = false;
+  AppLock l;
+  if (panel.state() != LinkState::Online) return;
+  const uint8_t* cur = panel.status().troubles;
+  for (int b = 0; b < 5; b++) {
+    uint8_t changed = primed ? (cur[b] ^ last[b]) : cur[b];  // first pass: treat active bits as new
+    for (int bit = 0; bit < 8; bit++)
+      if (changed & (1 << bit)) logTrouble(b, bit, cur[b] & (1 << bit));
+    last[b] = cur[b];
+  }
+  primed = true;
+}
+
 static void processEvent(const px::LiveEvent& ev) {
   const EventDef* d = eventLookup(ev.major, ev.minor);
   LogRec r{};
@@ -244,6 +276,7 @@ void loop() {
     apPassword = "";
   }
 
+  checkTroubles();
   bridgeLoop();
   webLoop();
   mqttLoop();

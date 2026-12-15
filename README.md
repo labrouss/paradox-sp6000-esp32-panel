@@ -6,6 +6,7 @@ Wi-Fi operator panel for a Paradox Spectra/Magellan alarm (built for an **SP6000
 * Sign-in with password + **TOTP two-factor**, recovery codes, trusted devices, lockouts
 * Arm (full / stay / sleep), disarm, bypass, clear alarm memory, outputs (PGM) — all behind your PIN
 * Live zones and events over WebSocket (falls back to polling)
+* Troubles (AC, battery, bell, telephone/central-station) logged to history and MQTT when they appear or clear, including ones already active at connect
 * Event history with **per-zone logging policies** (always / armed / full only / never)
 * **Trigger counters** per zone per hour/day/month, CSV export — counted whatever the logging policy
 * Zones & partitions: names, rooms, groups, Home visibility (panel programming stays read-only)
