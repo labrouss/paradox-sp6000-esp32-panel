@@ -1026,6 +1026,7 @@ static esp_err_t apiGet(httpd_req_t* r) {
     if (!isAdmin(c)) return sendErr(r, 403, "Admin only");
     JsonDocument d;
     d["ssid"] = sysCfg.ssid;
+    d["ssid2"] = sysCfg.ssid2;
     d["hostname"] = sysCfg.hostname;
     d["tz"] = sysCfg.tz;
     d["ntp"] = sysCfg.ntp;
@@ -1368,6 +1369,8 @@ static esp_err_t apiPost(httpd_req_t* r) {
     bool reboot = false;
     if (b["ssid"].is<const char*>() && String((const char*)b["ssid"]) != sysCfg.ssid) { sysCfg.ssid = (const char*)b["ssid"]; reboot = true; }
     if (b["wifiPass"].is<const char*>() && strlen(b["wifiPass"])) { sysCfg.wifiPass = (const char*)b["wifiPass"]; reboot = true; }
+    if (b["ssid2"].is<const char*>() && String((const char*)b["ssid2"]) != sysCfg.ssid2) { sysCfg.ssid2 = (const char*)b["ssid2"]; reboot = true; }
+    if (b["wifiPass2"].is<const char*>() && strlen(b["wifiPass2"])) { sysCfg.wifiPass2 = (const char*)b["wifiPass2"]; reboot = true; }
     if (b["hostname"].is<const char*>()) sysCfg.hostname = (const char*)b["hostname"];
     if (b["tz"].is<const char*>()) sysCfg.tz = (const char*)b["tz"];
     if (b["ntp"].is<const char*>()) sysCfg.ntp = (const char*)b["ntp"];

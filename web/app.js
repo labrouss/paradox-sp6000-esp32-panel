@@ -758,6 +758,8 @@ async function viewSystem(v) {
     const body = { pin, hostname: f.hostname.value, ssid: f.ssid.value, tz: f.tz.value, ntp: f.ntp.value, mqttHost: f.mqttHost.value, mqttPort: +f.mqttPort.value,
       mqttUser: f.mqttUser.value, mqttBase: f.mqttBase.value, mqttEnabled: flags.mqttEnabled, syncPanelClock: flags.syncPanelClock, bridgeAllowed: flags.bridgeAllowed };
     if (f.wifiPass.value) body.wifiPass = cleanSecret(f.wifiPass.value);
+    body.ssid2 = f.ssid2.value;
+    if (f.wifiPass2.value) body.wifiPass2 = cleanSecret(f.wifiPass2.value);
     if (f.mqttPass.value) body.mqttPass = f.mqttPass.value;
     body.loginMode = f._loginMode ? f._loginMode() : (s.loginMode || 0);
     if (f.pcPassword.value) body.pcPassword = f.pcPassword.value;
@@ -794,7 +796,9 @@ async function viewSystem(v) {
   mount(v, 
     h('header', { class: 'col', style: { gap: '6px' } }, h('a', { href: '#/settings', class: 'small' }, '‹ Settings'), h('h1', {}, 'System')),
     h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Network'), field('hostname', 'Hostname'), field('ssid', 'Wi-Fi network'),
-      field('wifiPass', 'Wi-Fi password (leave empty to keep; spaces are kept exactly)', 'password', Object.assign({ value: '' }, LITERAL))),
+      field('wifiPass', 'Wi-Fi password (leave empty to keep; spaces are kept exactly)', 'password', Object.assign({ value: '' }, LITERAL)),
+      field('ssid2', 'Fallback Wi-Fi (optional)'),
+      field('wifiPass2', 'Fallback password (leave empty to keep)', 'password', Object.assign({ value: '' }, LITERAL))),
     (function () {
       const pstate = { mode: s.loginMode || 0 };
       f.pcPassword = h('input', { type: 'password', value: '', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', inputmode: 'numeric' });

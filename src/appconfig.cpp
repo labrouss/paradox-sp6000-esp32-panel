@@ -29,6 +29,8 @@ void configBegin() {
   p.begin("sys", true);
   sysCfg.ssid = p.getString("ssid", WIFI_SSID);
   sysCfg.wifiPass = p.getString("wpass", WIFI_PASSWORD);
+  sysCfg.ssid2 = p.getString("ssid2", "");
+  sysCfg.wifiPass2 = p.getString("wpass2", "");
   sysCfg.hostname = p.getString("host", DEFAULT_HOSTNAME);
   sysCfg.pcPassword = p.getString("pcpw", PANEL_PC_PASSWORD);
   sysCfg.panelLoginMode = p.getUChar("loginmode", 0);
@@ -79,6 +81,8 @@ void sysConfigSave() {
   p.begin("sys", false);
   p.putString("ssid", sysCfg.ssid);
   p.putString("wpass", sysCfg.wifiPass);
+  p.putString("ssid2", sysCfg.ssid2);
+  p.putString("wpass2", sysCfg.wifiPass2);
   p.putString("host", sysCfg.hostname);
   p.putString("pcpw", sysCfg.pcPassword);
   p.putUChar("loginmode", sysCfg.panelLoginMode);

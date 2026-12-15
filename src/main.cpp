@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <WiFi.h>
+#include <WiFiMulti.h>
 #include <esp_system.h>
 #include <time.h>
 
@@ -21,6 +22,7 @@
 
 void bridgeLoop();
 String apPassword;  // set when running the first-run access point (shown on the OLED)
+static WiFiMulti wifiMulti;
 static uint8_t g_wifiReason = 0;
 
 // Last Wi-Fi station failure as text (shown on the OLED and in the setup page)
@@ -170,15 +172,18 @@ static void startWifi() {
   if (sysCfg.ssid.length()) {
     int spaces = 0;
     for (unsigned i = 0; i < sysCfg.wifiPass.length(); i++) spaces += sysCfg.wifiPass[i] == ' ';
-    devlog("Wi-Fi: connecting to '%s' (password %u characters, %d spaces)\n", sysCfg.ssid.c_str(), (unsigned)sysCfg.wifiPass.length(), spaces);
+    devlog("Wi-Fi: connecting to '%s' (password %u chars, %d spaces)%s", sysCfg.ssid.c_str(), (unsigned)sysCfg.wifiPass.length(),
+           spaces, sysCfg.ssid2.length() ? (", fallback '" + sysCfg.ssid2 + "'").c_str() : ", no fallback");
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
-    WiFi.setAutoReconnect(true);
-    WiFi.begin(sysCfg.ssid.c_str(), sysCfg.wifiPass.c_str());
+    wifiMulti.addAP(sysCfg.ssid.c_str(), sysCfg.wifiPass.c_str());
+    if (sysCfg.ssid2.length()) wifiMulti.addAP(sysCfg.ssid2.c_str(), sysCfg.wifiPass2.c_str());
     uint32_t t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 30000) delay(250);
-    if (WiFi.status() == WL_CONNECTED) return;
-    devlog("Wi-Fi: could not join '%s' (%s), starting setup access point\n", sysCfg.ssid.c_str(), wifiLastError().c_str());
+    while (millis() - t0 < 30000) {
+      if (wifiMulti.run(8000) == WL_CONNECTED) return;
+      delay(200);
+    }
+    devlog("Wi-Fi: no configured network joined (%s), starting setup access point", wifiLastError().c_str());
   }
   // No (working) Wi-Fi: first-run access point. Credentials are shown on the OLED.
   char pw[9];
@@ -267,6 +272,13 @@ void loop() {
       localtime_r(&now, &lt);
       if (panel.setTime(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour, lt.tm_min)) lastClockSyncDay = day;
     }
+  }
+
+  // Wi-Fi reconnect / failover: WiFiMulti reconnects to whichever configured network is in range
+  static uint32_t lastWifiCheck = 0;
+  if (sysCfg.ssid.length() && WiFi.status() != WL_CONNECTED && millis() - lastWifiCheck > 15000) {
+    lastWifiCheck = millis();
+    wifiMulti.run(8000);
   }
 
   // Saved network came back while the setup AP was up: close the AP

@@ -5,6 +5,7 @@
 
 struct SysConfig {
   String ssid, wifiPass, hostname;
+  String ssid2, wifiPass2;     // optional fallback Wi-Fi
   uint8_t panelLoginMode = 0;  // 0 = PC password (WinLoad), 1 = user code / PIN (keypad login)
   String pcPassword;          // the panel credential: PC password (mode 0) or user PIN (mode 1)
   String tz, ntp;

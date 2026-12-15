@@ -159,10 +159,10 @@ void parseInitiate(const uint8_t f[FRAME], PanelIdentity* id) {
 }
 
 void parseStart(const uint8_t f[FRAME], PanelIdentity* id) {
-  id->productId = f[4];
-  id->fwVersion = f[5];
-  id->fwRevision = f[6];
-  id->fwBuild = f[7];
+  id->productId = f[4];                 // correct product code (parseInitiate's is unreliable)
+  id->fwVersion = hexInt(f[5]);         // BCD like the initiate reply: 0x18 -> 18, not 24
+  id->fwRevision = hexInt(f[6]);
+  id->fwBuild = hexInt(f[7]);
   id->panelId = (uint16_t)f[8] << 8 | f[9];
 }
 
