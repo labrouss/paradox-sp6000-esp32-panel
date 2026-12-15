@@ -168,14 +168,16 @@ void displayLoop() {
       header("Panel link", 2, PAGES);
       AppLock l;
       const auto& id = panel.identity();
-      snprintf(b, sizeof(b), "%s fw %u.%02u", px::productName(id.productId), id.fwVersion, id.fwRevision);
+      if (id.productId) snprintf(b, sizeof(b), "%s fw %u.%02u", px::productName(id.productId), id.fwVersion, id.fwRevision);
+      else snprintf(b, sizeof(b), "No panel detected");
       oled.drawStr(0, 26, b);
       snprintf(b, sizeof(b), "State: %s", linkStateName(ls));
       oled.drawStr(0, 38, b);
       const auto& s = panel.stats();
       snprintf(b, sizeof(b), "RX %lu  err %lu", (unsigned long)s.rx, (unsigned long)(s.checksumErrors + s.timeouts));
       oled.drawStr(0, 50, b);
-      snprintf(b, sizeof(b), "Battery %.1f V", panel.status().battery);
+      if (ls == LinkState::Online) snprintf(b, sizeof(b), "Battery %.1f V", panel.status().battery);
+      else snprintf(b, sizeof(b), "Check J1 wiring");
       oled.drawStr(0, 62, b);
       break;
     }

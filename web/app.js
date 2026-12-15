@@ -391,14 +391,15 @@ function viewHome(v) {
   const parts = st.partitions.length ? st.partitions : [{ id: 1, name: 'Partition 1', mode: 'disarmed' }];
   if (!parts.find((p) => p.id === S.part)) S.part = parts[0].id;
   const p = parts.find((x) => x.id === S.part);
-  const [label, color, glow] = p.alarm ? ['ALARM', C.red, 'rgba(229,72,77,.25)'] : MODES[p.mode] || MODES.disarmed;
+  const online = st.link.state === 'online';
+  const [label, color, glow] = !online ? ['NO LINK', C.muted, 'rgba(154,163,175,.15)'] : p.alarm ? ['ALARM', C.red, 'rgba(229,72,77,.25)'] : MODES[p.mode] || MODES.disarmed;
   const pz = st.zones.filter((z) => z.partition === p.id);
   const open = pz.filter((z) => z.open).length, byp = pz.filter((z) => z.bypassed).length;
   let sub = p.exit ? 'Exit delay running' : p.entry ? 'Entry delay - disarm now' : p.mode === 'disarmed'
     ? (p.ready ? 'Ready to arm' : 'Not ready · ' + open + ' zone' + (open === 1 ? '' : 's') + ' open')
     : p.mode === 'stay' ? 'Perimeter armed' : p.mode === 'sleep' ? 'Night mode' : 'All zones armed';
   if (p.memory) sub += ' · alarm in memory';
-  const online = st.link.state === 'online';
+  if (!online) sub = st.link.state === 'released' ? 'Serial port released for BabyWare / PAI' : st.link.state === 'auth_failed' ? 'Panel rejected the PC password (Settings › System)' : 'Not connected to the panel - check the serial wiring';
 
   const act = (mode, title) => withPin(title, (pin) => api('/api/arm', { partition: p.id, mode, pin })).then((ok) => ok && toast('Sent to panel', 'ok'));
   const btn = (mode, text, hint) => h('button', { class: 'arm' + (p.mode === mode ? ' on' : ''), disabled: !online,
@@ -414,7 +415,7 @@ function viewHome(v) {
         h('span', { class: 'big', style: { color } }, label)),
       h('p', { style: { margin: 0, color: '#C3C9D2', fontSize: '14px' } }, sub),
       h('div', { class: 'row small muted mono', style: { gap: '16px', flexWrap: 'wrap' } },
-        h('span', {}, st.troubles.length ? st.troubles.join(', ') : 'No troubles'), h('span', {}, 'Battery ' + st.power.battery + ' V'))),
+        online ? [h('span', {}, st.troubles.length ? st.troubles.join(', ') : 'No troubles'), h('span', {}, 'Battery ' + st.power.battery + ' V')] : h('span', {}, 'Panel state unknown'))),
     h('section', { class: 'grid2' }, btn('full', 'Full arm', 'Away'), btn('stay', 'Stay', 'At home'), btn('sleep', 'Sleep', 'Night'), btn('disarmed', 'Disarm', 'PIN required')),
     p.memory ? h('button', { class: 'btn', style: { marginTop: '10px', width: '100%' },
       onclick: () => withPin('Clear alarm memory', (pin) => api('/api/clear-memory', { partition: p.id, pin })) }, 'Clear alarm memory') : null,

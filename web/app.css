@@ -34,6 +34,7 @@ header.top{display:flex;justify-content:space-between;align-items:flex-end;gap:8
 .btn:disabled{opacity:.5;cursor:default}
 .arm{height:62px;border-radius:14px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:600;font-size:16px}
 .arm small{font-size:11px;font-weight:400;opacity:.75}
+.arm:disabled{opacity:.45;cursor:default}
 .arm.on{background:var(--text);color:var(--bg);border-color:var(--text)}
 .status{padding:20px;display:flex;flex-direction:column;gap:10px}
 .status .big{font-size:30px;font-weight:700;letter-spacing:.02em}
