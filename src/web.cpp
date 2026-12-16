@@ -1256,7 +1256,7 @@ static esp_err_t apiPost(httpd_req_t* r) {
     int p = c.body["partition"] | 1;
     String mode = c.body["mode"] | "";
     uint8_t act = mode == "full" ? px::ACT_FULL_ARM : mode == "stay" ? px::ACT_STAY_ARM : mode == "sleep" ? px::ACT_SLEEP_ARM
-                  : mode == "force" ? px::ACT_FORCE_ARM : mode == "disarm" ? px::ACT_DISARM : 0;
+                  : mode == "force" ? px::ACT_FORCE_ARM : (mode == "disarm" || mode == "disarmed") ? px::ACT_DISARM : 0;
     if (!act) return sendErr(r, 400, "Unknown mode");
     bool ok;
     {
