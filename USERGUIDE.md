@@ -168,6 +168,33 @@ Live link health and device info, auto-refreshing. From here you can:
 The device's live serial/debug output in the browser — useful for diagnosing link or
 login issues. Pausable; downloadable as text.
 
+### 8f. Telegram notifications
+Push alarm events to your phone through a Telegram bot, choosing what to send per event type.
+
+**1. Create the bot (one time):**
+1. In Telegram, open a chat with **@BotFather**.
+2. Send `/newbot` and follow the prompts — give it a name and a username ending in `bot`.
+3. BotFather replies with a **bot token** (like `123456789:AAE…`). Copy it and treat it like a password.
+4. Open a chat with your new bot and send it any message (e.g. `/start`) so it's allowed to message you back.
+
+**2. Find your chat id:**
+- **Personal chat:** message **@userinfobot** — it replies with your numeric **Id**.
+- **Group:** add your bot to the group, then message **@RawDataBot** and use the group's `chat.id` (group ids are negative numbers).
+
+**3. Set it up on the panel** (Settings → System → Telegram notifications):
+1. Turn on **Send Telegram messages**.
+2. Paste the **bot token** and **chat id**.
+3. Choose what to send:
+   - **Perimeter zones** (doors/windows) and **Interior zones** (motion): *Off*, *When armed*, or *Always*.
+   - **Arm / disarm**, **Alarm / siren**, **Troubles**: on/off.
+4. **Save settings**, then **Send test message** to confirm delivery end-to-end.
+
+Notes:
+- Zones are sorted into perimeter vs interior by their **group** (Settings → Zones) — set those correctly or the filters won't match.
+- "When armed" sends only while the partition is armed (good for interior motion); "Always" sends regardless (good for perimeter doors).
+- Messages are best-effort and sent only while Wi-Fi is up — they aren't queued while the device is offline.
+- The token is stored securely, survives updates, and is never shown again (the field just reads "set"); leave it blank when saving to keep the existing one.
+
 ---
 
 ## 9. Updating firmware
@@ -203,6 +230,8 @@ Upload the firmware image, let it reboot, then the filesystem image if the UI ch
 | **Can't confirm 2FA** | Device clock not synced — wait for NTP, check the authenticator phone's clock, or use a recovery code. |
 | **Locked out** | Account lock clears in 15 min; PIN lock in 1 min. Use a recovery code if 2FA is lost. |
 | **Zone names gone after update** | Fixed in v0.1.14+ (names now persist). On older firmware, re-enter once on the new version. |
+| **Telegram test fails** | Check the token and chat id; message the bot once first so it can reply. The test shows Telegram's own error (e.g. "chat not found", "Unauthorized"). |
+| **No Telegram messages arrive** | Confirm the per-category settings aren't *Off*, that zones have the right **group**, and that the device has Wi-Fi. |
 | Anything else | Download the **Diagnostics summary** and the **Device log**. |
 
 ---
