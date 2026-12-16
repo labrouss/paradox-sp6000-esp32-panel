@@ -20,8 +20,12 @@ the built-in web UI uses.
 
 ### Status codes
 `200` ok · `400` bad request · `401` not signed in / bad login · `403` missing `X-PF`,
-wrong PIN, or admin-only · `409` setup already done · `423` locked out · `503` panel
-offline.
+wrong PIN, or admin-only · `409` setup already done · `423` locked out · `502` panel
+refused the command · `503` panel offline · `504` no reply from panel.
+
+Command endpoints (`/api/arm`, `/api/bypass`, `/api/pgm`, `/api/clear-memory`) are
+**synchronous**: the response waits for the panel to actually accept (`200`), refuse
+(`502`), or stop answering (`503`/`504`) — it is not a fire-and-forget acknowledgement.
 
 ---
 

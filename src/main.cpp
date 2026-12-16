@@ -215,9 +215,6 @@ void setup() {
   panel.onEvent([](const px::LiveEvent& ev) {  // runs inside panel.loop() under AppLock
     if (pendingEvents.size() < 32) pendingEvents.push_back(ev);
   });
-  panel.onCommandResult([](bool ok, uint8_t action, uint8_t arg) {
-    webPushToast(ok ? "ok" : "error", ok ? "Panel accepted the command" : "Panel did not accept the command");
-  });
   panel.begin(&Serial2, sysCfg.panelLoginMode, sysCfg.pcPassword.c_str());
 
   webBegin();

@@ -2,6 +2,9 @@
 #include <Arduino.h>
 #include <functional>
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
 #include "config.h"
 #include "protocol.h"
 
@@ -55,11 +58,16 @@ class Panel {
   void loop();
   void setCredential(uint8_t loginMode, const char* value);  // mode 0 = PC password, 1 = user PIN
 
-  // Commands (queued). Return false if the queue is full or the link is not online.
+  // Commands (queued, fire-and-forget). Return false if the queue is full or the link is not online.
   bool arm(uint8_t partition, uint8_t action);  // px::ACT_*
   bool toggleBypass(uint8_t zone);
   bool pgm(uint8_t pgm, uint8_t action);
   bool clearAlarmMemory(uint8_t partition);
+
+  // Submit an action and block (without holding appLock) until the panel accepts, refuses,
+  // or stops answering. Serialized: one synchronous command at a time.
+  enum class CmdResult : uint8_t { NotSent, Accepted, Refused, NoResponse };
+  CmdResult submitActionSync(uint8_t action, uint8_t arg, uint8_t retries, uint32_t timeoutMs);
   bool setTime(int y, int mo, int d, int h, int mi);
   void reconnect();
   void reloadLabels();
@@ -108,6 +116,14 @@ class Panel {
   void applyStatus(uint8_t block, const uint8_t* data);
   void logPacket(const uint8_t* f, bool tx);
   void bump() { version_++; }
+  void signalCmd(bool ok);  // wake a submitActionSync waiter if this reply is the one it sent
+
+  // Synchronous-command coordination (one outstanding at a time)
+  SemaphoreHandle_t cmdSem_ = nullptr;    // given by the loop task when the awaited action completes
+  SemaphoreHandle_t cmdMutex_ = nullptr;  // serializes submitActionSync callers
+  volatile bool cmdPending_ = false;
+  volatile bool cmdOk_ = false;
+  uint8_t cmdAction_ = 0, cmdArg_ = 0;
 
   HardwareSerial* port_ = nullptr;
   uint16_t pcPassword_ = 0;

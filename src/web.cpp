@@ -155,6 +155,15 @@ static esp_err_t sendOk(httpd_req_t* r) {
   return sendJson(r, d);
 }
 
+static esp_err_t sendCmdResult(httpd_req_t* r, Panel::CmdResult res) {
+  switch (res) {
+    case Panel::CmdResult::Accepted: return sendOk(r);
+    case Panel::CmdResult::Refused: return sendErr(r, 502, "Panel refused the command");
+    case Panel::CmdResult::NoResponse: return sendErr(r, 504, "No reply from the panel");
+    default: return sendErr(r, 503, "Panel not connected");
+  }
+}
+
 struct Ctx {
   httpd_req_t* r;
   String ip;
@@ -1258,55 +1267,41 @@ static esp_err_t apiPost(httpd_req_t* r) {
     uint8_t act = mode == "full" ? px::ACT_FULL_ARM : mode == "stay" ? px::ACT_STAY_ARM : mode == "sleep" ? px::ACT_SLEEP_ARM
                   : mode == "force" ? px::ACT_FORCE_ARM : (mode == "disarm" || mode == "disarmed") ? px::ACT_DISARM : 0;
     if (!act) return sendErr(r, 400, "Unknown mode");
-    bool ok;
-    {
-      AppLock l;
-      ok = panel.arm(p, act);
-    }
-    if (!ok) return sendErr(r, 503, "Panel not connected");
+    if (p < 1 || p > MAX_PARTITIONS) return sendErr(r, 400, "Bad partition");
     logWeb(WE_COMMAND, act, who, p);
-    return sendOk(r);
+    return sendCmdResult(r, panel.submitActionSync(act, p - 1, 1, 3200));
   }
   if (uri == "/api/bypass") {
     if (!requirePin(c)) return ESP_OK;
     int z = c.body["zone"] | 0;
-    bool ok;
     {
       AppLock l;
       if (z < 1 || z > MAX_ZONES || !panel.zone(z - 1).bypassable) return sendErr(r, 400, "Zone cannot be bypassed");
-      ok = panel.toggleBypass(z);
     }
-    if (!ok) return sendErr(r, 503, "Panel not connected");
     logWeb(WE_COMMAND, px::ACT_BYPASS_TOGGLE, who, 0, z);
-    return sendOk(r);
+    return sendCmdResult(r, panel.submitActionSync(px::ACT_BYPASS_TOGGLE, z - 1, 0, 2000));
   }
   if (uri == "/api/clear-memory") {
     if (!requirePin(c)) return ESP_OK;
     int p = c.body["partition"] | 1;
-    bool ok;
-    {
-      AppLock l;
-      ok = panel.clearAlarmMemory(p);
-    }
-    if (!ok) return sendErr(r, 503, "Panel not connected");
+    if (p < 1 || p > MAX_PARTITIONS) return sendErr(r, 400, "Bad partition");
     logWeb(WE_COMMAND, px::ACT_CLEAR_ALARM_MEMORY, who, p);
-    return sendOk(r);
+    return sendCmdResult(r, panel.submitActionSync(px::ACT_CLEAR_ALARM_MEMORY, p - 1, 1, 3200));
   }
   if (uri == "/api/pgm") {
     if (!requirePin(c)) return ESP_OK;
     int id = c.body["pgm"] | 0;
     bool on = c.body["on"] | false;
     if (id < 1 || id > MAX_PGMS) return sendErr(r, 400, "Unknown output");
-    bool ok;
-    {
+    uint8_t act = on ? px::ACT_PGM_ON : px::ACT_PGM_OFF;
+    logWeb(WE_COMMAND, act, who);
+    Panel::CmdResult res = panel.submitActionSync(act, id - 1, 1, 3200);
+    if (res == Panel::CmdResult::Accepted && on) {
       AppLock l;
       const PgmCfg& pc = appCfg.pgms[id - 1];
-      ok = panel.pgm(id, on ? px::ACT_PGM_ON : px::ACT_PGM_OFF);
-      if (ok && on && pc.pulse) requestPgmPulse(id, pc.pulseSec);
+      if (pc.pulse) requestPgmPulse(id, pc.pulseSec);
     }
-    if (!ok) return sendErr(r, 503, "Panel not connected");
-    logWeb(WE_COMMAND, on ? px::ACT_PGM_ON : px::ACT_PGM_OFF, who);
-    return sendOk(r);
+    return sendCmdResult(r, res);
   }
   if (uri == "/api/panel/reconnect") {
     if (!requirePin(c)) return ESP_OK;

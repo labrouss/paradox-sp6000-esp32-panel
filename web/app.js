@@ -418,7 +418,7 @@ function zoneSheet(z) {
     h('div', { class: 'kv' }, h('span', {}, 'Logging'), h('span', {}, z.effPolicy))),
   z.bypassable ? h('button', { class: 'btn warn', onclick: async () => {
     closeSheet();
-    if (await withPin((z.bypassed ? 'Un-bypass ' : 'Bypass ') + z.name, (pin) => api('/api/bypass', { zone: z.id, pin }))) toast('Bypass request sent', 'ok');
+    if (await withPin((z.bypassed ? 'Un-bypass ' : 'Bypass ') + z.name, (pin) => api('/api/bypass', { zone: z.id, pin }))) toast(z.bypassed ? 'Bypass removed' : 'Zone bypassed', 'ok');
   } }, z.bypassed ? 'Remove bypass' : 'Bypass zone') : h('p', { class: 'small muted' }, 'The panel does not allow bypassing this zone.'));
 }
 
@@ -437,7 +437,8 @@ function viewHome(v) {
   if (p.memory) sub += ' · alarm in memory';
   if (!online) sub = st.link.state === 'released' ? 'Serial port released for BabyWare / PAI' : st.link.state === 'auth_failed' ? 'Panel rejected the PC password (Settings › System)' : 'Not connected to the panel - check the serial wiring';
 
-  const act = (mode, title) => withPin(title, (pin) => api('/api/arm', { partition: p.id, mode, pin })).then((ok) => ok && toast('Sent to panel', 'ok'));
+  const DONE = { full: 'Armed (Away)', stay: 'Armed (Stay)', sleep: 'Armed (Night)', disarmed: 'Disarmed' };
+  const act = (mode, title) => withPin(title, (pin) => api('/api/arm', { partition: p.id, mode, pin })).then((ok) => ok && toast(DONE[mode] || 'Done', 'ok'));
   const btn = (mode, text, hint) => h('button', { class: 'arm' + (online && p.mode === mode ? ' on' : ''), disabled: !online,
     onclick: () => p.mode !== mode && act(mode, text) }, text, h('small', {}, hint));
 
@@ -454,7 +455,7 @@ function viewHome(v) {
         online ? [h('span', {}, st.troubles.length ? st.troubles.join(', ') : 'No troubles'), h('span', {}, 'Battery ' + st.power.battery + ' V')] : h('span', {}, 'Panel state unknown'))),
     h('section', { class: 'grid2' }, btn('full', 'Full arm', 'Away'), btn('stay', 'Stay', 'At home'), btn('sleep', 'Sleep', 'Night'), btn('disarmed', 'Disarm', 'PIN required')),
     p.memory ? h('button', { class: 'btn', style: { marginTop: '10px', width: '100%' },
-      onclick: () => withPin('Clear alarm memory', (pin) => api('/api/clear-memory', { partition: p.id, pin })) }, 'Clear alarm memory') : null,
+      onclick: () => withPin('Clear alarm memory', (pin) => api('/api/clear-memory', { partition: p.id, pin })).then((ok) => ok && toast('Alarm memory cleared', 'ok')) }, 'Clear alarm memory') : null,
     h('section', {}, h('div', { class: 'row between' }, h('h2', {}, 'Zones'),
       h('span', { class: 'small', style: { color: open || byp ? C.amber : C.muted } }, open + ' open · ' + byp + ' bypassed')),
     h('div', { class: 'card list' }, homeZones.length ? homeZones.map((z) => h('button', { class: 'item', onclick: () => zoneSheet(z) },

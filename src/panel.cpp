@@ -37,6 +37,8 @@ static constexpr uint16_t EE_ZONE_DEFS = 0x730;     // 32 x 3
 
 void Panel::begin(HardwareSerial* port, uint8_t loginMode, const char* credential) {
   port_ = port;
+  if (!cmdSem_) cmdSem_ = xSemaphoreCreateBinary();
+  if (!cmdMutex_) cmdMutex_ = xSemaphoreCreateMutex();
   setCredential(loginMode, credential);
   port_->setRxBufferSize(512);  // must precede begin()
   port_->begin(PANEL_BAUD, SERIAL_8N1, PANEL_RX_PIN, PANEL_TX_PIN);
@@ -376,6 +378,7 @@ void Panel::handleFrame(const uint8_t* f) {
     devlog("Panel: error reply to %s: 0x%02X %s", reqName(cur_.kind), f[2], px::errorText(f[2]));
     if (f[2] == 0x10) {  // panel not connected: session expired
       inFlight_ = false;
+      if (cur_.kind == RQ_ACTION) signalCmd(false);
       dropSession(true);
       return;
     }
@@ -389,9 +392,52 @@ void Panel::handleFrame(const uint8_t* f) {
   inFlight_ = false;
   if (cur_.kind == RQ_ACTION) {
     if (cmdCb_) cmdCb_(ok, cur_.action, cur_.arg);
+    signalCmd(ok);
     nextPollMs_ = 0;
     pollIdx_ = 1;  // partitions first
   }
+}
+
+void Panel::signalCmd(bool ok) {
+  if (cmdPending_ && cur_.action == cmdAction_ && cur_.arg == cmdArg_) {
+    cmdOk_ = ok;
+    cmdPending_ = false;
+    if (cmdSem_) xSemaphoreGive(cmdSem_);
+  }
+}
+
+Panel::CmdResult Panel::submitActionSync(uint8_t action, uint8_t arg, uint8_t retries, uint32_t timeoutMs) {
+  if (!cmdMutex_ || xSemaphoreTake(cmdMutex_, pdMS_TO_TICKS(3000)) != pdTRUE) return CmdResult::NotSent;
+  bool sent = false;
+  {
+    AppLock l;
+    if (state_ == LinkState::Online) {
+      xSemaphoreTake(cmdSem_, 0);  // drop any stale signal
+      cmdAction_ = action;
+      cmdArg_ = arg;
+      cmdOk_ = false;
+      cmdPending_ = true;
+      Req r{};
+      r.kind = RQ_ACTION;
+      r.retries = retries;
+      r.action = action;
+      r.arg = arg;
+      px::buildAction(r.frame, action, arg);
+      enqueue(r, true);
+      sent = true;
+    }
+  }
+  CmdResult res;
+  if (!sent) {
+    res = CmdResult::NotSent;
+  } else if (xSemaphoreTake(cmdSem_, pdMS_TO_TICKS(timeoutMs)) == pdTRUE) {
+    res = cmdOk_ ? CmdResult::Accepted : CmdResult::Refused;
+  } else {
+    { AppLock l; cmdPending_ = false; }
+    res = CmdResult::NoResponse;
+  }
+  xSemaphoreGive(cmdMutex_);
+  return res;
 }
 
 void Panel::onTimeout() {
@@ -405,6 +451,7 @@ void Panel::onTimeout() {
   inFlight_ = false;
   if (cur_.kind == RQ_ACTION) devlog("Panel: no reply to action 0x%02X (arg %u)", cur_.action, cur_.arg);
   if (cur_.kind == RQ_ACTION && cmdCb_) cmdCb_(false, cur_.action, cur_.arg);
+  if (cur_.kind == RQ_ACTION) signalCmd(false);
   if (cur_.kind == RQ_EEPROM && pendingLabelReads_ > 0) pendingLabelReads_--;
   bool handshake = cur_.kind == RQ_INITIATE || cur_.kind == RQ_START || cur_.kind == RQ_LOGIN;
   if (handshake) {
