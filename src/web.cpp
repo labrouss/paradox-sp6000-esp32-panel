@@ -1110,13 +1110,25 @@ static esp_err_t setCookieAndSend(httpd_req_t* r, const String& session, const S
   return sendJson(r, d);
 }
 
+// CSRF guard. The UI sends X-PF:1 - a header scripts can only set on same-origin
+// requests (a cross-site POST can't add it without a CORS preflight we never allow).
+// Some reverse proxies drop or rename custom headers, so we also accept the browser's
+// Sec-Fetch-Site hint: it is sent automatically, forwarded as a standard header, and
+// cannot be forged by a page's script. Both header-name cases are tried because HTTP/2
+// lowercases field names on the wire.
+static bool csrfOk(httpd_req_t* r) {
+  if (header(r, "X-PF") == "1" || header(r, "x-pf") == "1") return true;
+  String s = header(r, "Sec-Fetch-Site");
+  if (!s.length()) s = header(r, "sec-fetch-site");
+  return s == "same-origin" || s == "same-site";
+}
+
 static esp_err_t apiPost(httpd_req_t* r) {
   Ctx c;
   c.r = r;
   c.ip = clientIp(r);
   String uri(r->uri);
-  // CSRF guard: browsers cannot send this header cross-site without a CORS preflight (which we never allow)
-  if (header(r, "X-PF") != "1") return sendErr(r, 403, "Missing request header");
+  if (!csrfOk(r)) return sendErr(r, 403, "Missing request header");
 
   if (uri == "/api/ota") {
     if (!authenticate(c)) return sendErr(r, 401, "Not signed in");

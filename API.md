@@ -13,7 +13,7 @@ the built-in web UI uses.
 - **Session:** `POST /api/login` (+ `/api/login/2fa`) sets an `sid` cookie
   (HttpOnly, SameSite=Strict). Send it on every later call (`credentials: same-origin`,
   or `curl --cookie`). A trusted device also gets a `tdev` cookie.
-- **CSRF guard:** **every POST must send header `X-PF: 1`.** GET requests don't need it.
+- **CSRF guard:** **every POST must send header `X-PF: 1`.** GET requests don't need it. (Browsers that send `Sec-Fetch-Site: same-origin`/`same-site` are also accepted, so the UI keeps working behind a reverse proxy that strips `X-PF` — but scripted clients should always send `X-PF: 1`.)
 - **PIN step-up:** command endpoints (arm, bypass, PGM, reboot, etc.) require your
   arming PIN in the body as `"pin"`.
 - **Roles:** endpoints marked *admin* return `403` for operators.
