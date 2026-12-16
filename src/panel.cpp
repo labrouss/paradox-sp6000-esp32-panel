@@ -523,19 +523,6 @@ bool Panel::pgm(uint8_t pgm, uint8_t action) {
 
 bool Panel::clearAlarmMemory(uint8_t partition) { return arm(partition, px::ACT_CLEAR_ALARM_MEMORY); }
 
-bool Panel::keypadBeep(uint8_t beepCode) {
-  if (state_ != LinkState::Online) return false;
-  Req r{};
-  r.kind = RQ_ACTION;
-  r.retries = 0;  // never repeat: action 0x10 could be read as a bypass
-  r.action = px::ACT_KEYPAD;
-  r.arg = beepCode;
-  px::buildAction(r.frame, px::ACT_KEYPAD, beepCode);
-  enqueue(r, true);
-  devlog("Panel: sent keypad-beep test (action 0x10, arg 0x%02X)", beepCode);
-  return true;
-}
-
 bool Panel::setTime(int y, int mo, int d, int h, int mi) {
   if (state_ != LinkState::Online) return false;
   Req r{};

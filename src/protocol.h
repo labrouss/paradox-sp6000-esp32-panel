@@ -35,9 +35,7 @@ enum Action : uint8_t {
   ACT_STAY_ARM = 0x01, ACT_FORCE_ARM = 0x02, ACT_SLEEP_ARM = 0x03, ACT_FULL_ARM = 0x04, ACT_DISARM = 0x05,
   ACT_BYPASS_TOGGLE = 0x10, ACT_CLEAR_ALARM_MEMORY = 0x1B,
   ACT_PGM_ON_OVERRIDE = 0x30, ACT_PGM_OFF_OVERRIDE = 0x31, ACT_PGM_ON = 0x32, ACT_PGM_OFF = 0x33,
-  ACT_KEYPAD = 0x10,  // same byte as Bypass; the argument below selects a beep
 };
-enum KeypadBeep : uint8_t { BEEP_ONE = 0x04, BEEP_FAIL = 0x08, BEEP_TWICE = 0x0C, BEEP_ACCEPT = 0x10 };
 
 // ---- Replies (from panel) ----------------------------------------------------------------
 enum ReplyType : uint8_t {

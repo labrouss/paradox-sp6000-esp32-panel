@@ -882,7 +882,6 @@ async function viewDiag(v) {
     h('section', { class: 'grid2' },
       h('button', { class: 'btn', onclick: () => withPin('Reconnect to panel', (pin) => api('/api/panel/reconnect', { pin })) }, 'Reconnect panel'),
       h('button', { class: 'btn', onclick: async () => { await api('/api/panel/reload', {}); toast('Reloading labels', 'ok'); } }, 'Reload labels'),
-      isAdmin() ? h('button', { class: 'btn', onclick: () => withPin('Test keypad beep', async (pin) => { await api('/api/panel/beep', { pin }); toast('Beep sent - check the keypad, and that no zone got bypassed', 'ok'); }) }, 'Test keypad beep') : null,
       h('a', { class: 'btn', href: '/api/diag/summary.txt', download: 'paradox-summary.txt', style: { display: 'flex', alignItems: 'center', justifyContent: 'center' } }, 'Download summary'),
       h('button', { class: 'btn danger', onclick: () => withPin('Reboot the ESP', (pin) => api('/api/system/reboot', { pin })) }, 'Reboot ESP')));
   if (!S.diagPaused) S.diagTimer = setTimeout(() => { if (route() === 'diagnostics' && !sheetOpen()) render(); }, 2000);

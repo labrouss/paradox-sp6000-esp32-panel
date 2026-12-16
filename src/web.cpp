@@ -1301,18 +1301,6 @@ static esp_err_t apiPost(httpd_req_t* r) {
     panel.reconnect();
     return sendOk(r);
   }
-  if (uri == "/api/panel/beep") {
-    if (!isAdmin(c)) return sendErr(r, 403, "Admin only");
-    if (!requirePin(c)) return ESP_OK;
-    bool ok;
-    {
-      AppLock l;
-      ok = panel.keypadBeep(px::BEEP_ACCEPT);
-    }
-    if (!ok) return sendErr(r, 503, "Panel not connected");
-    logWeb(WE_COMMAND, px::ACT_KEYPAD, who);
-    return sendOk(r);
-  }
   if (uri == "/api/panel/reload") {
     panel.reloadLabels();
     return sendOk(r);
