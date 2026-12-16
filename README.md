@@ -116,6 +116,10 @@ Settings › Release port: the ESP logs out of the panel for 15 min and becomes 
 bridge on port 23**, accepting only your IP. Point a virtual COM port (e.g. HW VSP) or PAI (`IP_CONNECTION_BARE=True`)
 at it. "Take the port back now" reconnects immediately.
 
+## 5a. What survives an update
+
+Zone names/rooms/groups, logging policies, PGM and partition names, Wi-Fi, users and all system settings live in **NVS** (a separate flash area), so they survive **both** a firmware update and a web-UI (`littlefs.bin`) update. The event log and trigger counters live on the LittleFS filesystem, so a **web-UI update resets those two** (names and settings are unaffected).
+
 ## 6. Logging policies and counters
 
 * Alarms, tampers, arming/disarming, troubles and web actions are **always** logged.

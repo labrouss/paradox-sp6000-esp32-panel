@@ -59,6 +59,7 @@ class Panel {
   bool arm(uint8_t partition, uint8_t action);  // px::ACT_*
   bool toggleBypass(uint8_t zone);
   bool pgm(uint8_t pgm, uint8_t action);
+  bool keypadBeep(uint8_t beepCode);  // experimental: action 0x10 shares its code with Bypass
   bool clearAlarmMemory(uint8_t partition);
   bool setTime(int y, int mo, int d, int h, int mi);
   void reconnect();

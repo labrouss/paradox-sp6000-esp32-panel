@@ -2,9 +2,9 @@
 
 #include <ArduinoJson.h>
 #include <LittleFS.h>
+#include <Preferences.h>
 
 #include "fsutil.h"
-#include <Preferences.h>
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -22,7 +22,88 @@
 SysConfig sysCfg;
 AppConfig appCfg;
 
-static const char* APP_PATH = "/cfg/app.json";
+static const char* APP_PATH = "/cfg/app.json";  // legacy location (migrated into NVS)
+
+// App config is kept in NVS (a separate flash area), so firmware AND web-UI updates both preserve it.
+// Packed binary layout, version 1: fixed 24-byte strings keep it ~2.1 KB for a full 32-zone panel.
+static const size_t APP_BLOB_SIZE = 1 + MAX_PARTITIONS * 24 + MAX_ZONES * 51 + MAX_PGMS * 27;
+
+static void packStr(uint8_t*& p, const String& s) {
+  memset(p, 0, 24);
+  strncpy((char*)p, s.c_str(), 24);
+  p += 24;
+}
+static String unpackStr(const uint8_t*& p) {
+  char b[25];
+  memcpy(b, p, 24);
+  b[24] = 0;
+  p += 24;
+  return String(b);
+}
+
+static bool appConfigLoadNvs() {
+  Preferences pr;
+  pr.begin("appcfg", true);
+  size_t len = pr.getBytesLength("blob");
+  if (len < APP_BLOB_SIZE) {
+    pr.end();
+    return false;
+  }
+  uint8_t buf[APP_BLOB_SIZE];
+  pr.getBytes("blob", buf, APP_BLOB_SIZE);
+  pr.end();
+  const uint8_t* p = buf;
+  p++;  // version
+  for (int i = 0; i < MAX_PARTITIONS; i++) appCfg.partName[i] = unpackStr(p);
+  for (int z = 0; z < MAX_ZONES; z++) {
+    ZoneCfg& c = appCfg.zones[z];
+    c.name = unpackStr(p);
+    c.room = unpackStr(p);
+    c.group = *p++;
+    c.home = *p++;
+    c.policy = *p++;
+  }
+  for (int i = 0; i < MAX_PGMS; i++) {
+    PgmCfg& c = appCfg.pgms[i];
+    c.name = unpackStr(p);
+    c.pulse = *p++;
+    c.pulseSec = *p++;
+    c.show = *p++;
+  }
+  return true;
+}
+
+// One-time migration of an old /cfg/app.json left on LittleFS (only present if the UI image wasn't replaced)
+static bool migrateFromLittleFS() {
+  if (!fsExists(APP_PATH)) return false;
+  File f = LittleFS.open(APP_PATH, "r");
+  if (!f) return false;
+  JsonDocument doc;
+  if (deserializeJson(doc, f)) { f.close(); return false; }
+  f.close();
+  JsonArrayConst parts = doc["partitions"];
+  for (int i = 0; i < MAX_PARTITIONS && i < (int)parts.size(); i++) appCfg.partName[i] = parts[i] | "";
+  JsonArrayConst zones = doc["zones"];
+  for (int i = 0; i < MAX_ZONES && i < (int)zones.size(); i++) {
+    JsonObjectConst z = zones[i];
+    ZoneCfg& c = appCfg.zones[i];
+    c.name = z["name"] | "";
+    c.room = z["room"] | "";
+    c.group = z["group"] | (int)GROUP_PERIMETER;
+    c.home = z["home"] | true;
+    c.policy = z["policy"] | (int)POLICY_GROUP_DEFAULT;
+  }
+  JsonArrayConst pgms = doc["pgms"];
+  for (int i = 0; i < MAX_PGMS && i < (int)pgms.size(); i++) {
+    JsonObjectConst o = pgms[i];
+    PgmCfg& c = appCfg.pgms[i];
+    c.name = o["name"] | "";
+    c.pulse = o["pulse"] | false;
+    c.pulseSec = o["pulseSec"] | 2;
+    c.show = o["show"] | false;
+  }
+  return true;
+}
 
 void configBegin() {
   Preferences p;
@@ -47,33 +128,8 @@ void configBegin() {
   p.end();
 
   for (int i = 0; i < MAX_PARTITIONS; i++) appCfg.partName[i] = "";
-  if (!fsExists(APP_PATH)) return;
-  File f = LittleFS.open(APP_PATH, "r");
-  if (!f) return;
-  JsonDocument doc;
-  if (deserializeJson(doc, f)) { f.close(); return; }
-  f.close();
-  JsonArrayConst parts = doc["partitions"];
-  for (int i = 0; i < MAX_PARTITIONS && i < (int)parts.size(); i++) appCfg.partName[i] = parts[i] | "";
-  JsonArrayConst zones = doc["zones"];
-  for (int i = 0; i < MAX_ZONES && i < (int)zones.size(); i++) {
-    JsonObjectConst z = zones[i];
-    ZoneCfg& c = appCfg.zones[i];
-    c.name = z["name"] | "";
-    c.room = z["room"] | "";
-    c.group = z["group"] | (int)GROUP_PERIMETER;
-    c.home = z["home"] | true;
-    c.policy = z["policy"] | (int)POLICY_GROUP_DEFAULT;
-  }
-  JsonArrayConst pgms = doc["pgms"];
-  for (int i = 0; i < MAX_PGMS && i < (int)pgms.size(); i++) {
-    JsonObjectConst o = pgms[i];
-    PgmCfg& c = appCfg.pgms[i];
-    c.name = o["name"] | "";
-    c.pulse = o["pulse"] | false;
-    c.pulseSec = o["pulseSec"] | 2;
-    c.show = o["show"] | false;
-  }
+  if (appConfigLoadNvs()) return;            // permanent store
+  if (migrateFromLittleFS()) appConfigSave();  // carry an old file over once
 }
 
 void sysConfigSave() {
@@ -100,35 +156,29 @@ void sysConfigSave() {
 }
 
 void appConfigSave() {
-  JsonDocument doc;
-  JsonArray parts = doc["partitions"].to<JsonArray>();
-  for (int i = 0; i < MAX_PARTITIONS; i++) parts.add(appCfg.partName[i]);
-  JsonArray zones = doc["zones"].to<JsonArray>();
-  for (int i = 0; i < MAX_ZONES; i++) {
-    const ZoneCfg& c = appCfg.zones[i];
-    JsonObject z = zones.add<JsonObject>();
-    z["name"] = c.name;
-    z["room"] = c.room;
-    z["group"] = c.group;
-    z["home"] = c.home;
-    z["policy"] = c.policy;
+  uint8_t buf[APP_BLOB_SIZE];
+  uint8_t* p = buf;
+  *p++ = 1;  // version
+  for (int i = 0; i < MAX_PARTITIONS; i++) packStr(p, appCfg.partName[i]);
+  for (int z = 0; z < MAX_ZONES; z++) {
+    const ZoneCfg& c = appCfg.zones[z];
+    packStr(p, c.name);
+    packStr(p, c.room);
+    *p++ = c.group;
+    *p++ = c.home ? 1 : 0;
+    *p++ = c.policy;
   }
-  JsonArray pgms = doc["pgms"].to<JsonArray>();
   for (int i = 0; i < MAX_PGMS; i++) {
     const PgmCfg& c = appCfg.pgms[i];
-    JsonObject o = pgms.add<JsonObject>();
-    o["name"] = c.name;
-    o["pulse"] = c.pulse;
-    o["pulseSec"] = c.pulseSec;
-    o["show"] = c.show;
+    packStr(p, c.name);
+    *p++ = c.pulse ? 1 : 0;
+    *p++ = c.pulseSec;
+    *p++ = c.show ? 1 : 0;
   }
-  LittleFS.mkdir("/cfg");
-  File f = LittleFS.open("/cfg/app.tmp", "w");
-  if (!f) return;
-  serializeJson(doc, f);
-  f.close();
-  LittleFS.remove(APP_PATH);
-  LittleFS.rename("/cfg/app.tmp", APP_PATH);
+  Preferences pr;
+  pr.begin("appcfg", false);
+  pr.putBytes("blob", buf, APP_BLOB_SIZE);
+  pr.end();
 }
 
 uint8_t effectivePolicy(int i) {
