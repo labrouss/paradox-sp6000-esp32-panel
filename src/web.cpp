@@ -21,6 +21,7 @@
 #include "event_table.h"
 #include "eventlog.h"
 #include "panel.h"
+#include "telegram.h"
 
 #ifndef WEB_HTTPS
 #define WEB_HTTPS 1
@@ -1048,6 +1049,14 @@ static esp_err_t apiGet(httpd_req_t* r) {
     d["bridgeAllowed"] = sysCfg.wsBridgeAllowed;
     d["loginMode"] = sysCfg.panelLoginMode;  // 0 = PC password, 1 = user PIN
     d["credentialSet"] = sysCfg.pcPassword.length() >= 4;
+    d["tgEnabled"] = sysCfg.tgEnabled;
+    d["tgTokenSet"] = sysCfg.tgToken.length() > 0;
+    d["tgChat"] = sysCfg.tgChat;
+    d["tgPerim"] = sysCfg.tgPerim;
+    d["tgInterior"] = sysCfg.tgInterior;
+    d["tgArm"] = sysCfg.tgArm;
+    d["tgAlarm"] = sysCfg.tgAlarm;
+    d["tgTrouble"] = sysCfg.tgTrouble;
     return sendJson(r, d);
   }
   return sendErr(r, 404, "Unknown endpoint");
@@ -1389,6 +1398,14 @@ static esp_err_t apiPost(httpd_req_t* r) {
     if (b["mqttBase"].is<const char*>()) sysCfg.mqttBase = (const char*)b["mqttBase"];
     if (b["syncPanelClock"].is<bool>()) sysCfg.syncPanelClock = b["syncPanelClock"];
     if (b["bridgeAllowed"].is<bool>()) sysCfg.wsBridgeAllowed = b["bridgeAllowed"];
+    if (b["tgEnabled"].is<bool>()) sysCfg.tgEnabled = b["tgEnabled"];
+    if (b["tgToken"].is<const char*>() && strlen(b["tgToken"])) sysCfg.tgToken = (const char*)b["tgToken"];
+    if (b["tgChat"].is<const char*>()) sysCfg.tgChat = (const char*)b["tgChat"];
+    if (b["tgPerim"].is<int>()) sysCfg.tgPerim = (uint8_t)min(2, max(0, (int)b["tgPerim"]));
+    if (b["tgInterior"].is<int>()) sysCfg.tgInterior = (uint8_t)min(2, max(0, (int)b["tgInterior"]));
+    if (b["tgArm"].is<bool>()) sysCfg.tgArm = b["tgArm"];
+    if (b["tgAlarm"].is<bool>()) sysCfg.tgAlarm = b["tgAlarm"];
+    if (b["tgTrouble"].is<bool>()) sysCfg.tgTrouble = b["tgTrouble"];
     bool credChanged = false;
     if (b["loginMode"].is<int>()) { uint8_t m = (int)b["loginMode"]; if (m > 2) m = 0; if (m != sysCfg.panelLoginMode) { sysCfg.panelLoginMode = m; credChanged = true; } }
     if (b["pcPassword"].is<const char*>() && strlen(b["pcPassword"])) {
@@ -1421,6 +1438,15 @@ static esp_err_t apiPost(httpd_req_t* r) {
     d["ok"] = true;
     d["reboot"] = reboot;
     return sendJson(r, d);
+  }
+  if (uri == "/api/telegram/test") {
+    if (!isAdmin(c)) return sendErr(r, 403, "Admin only");
+    String token = (c.body["token"].is<const char*>() && strlen(c.body["token"])) ? String((const char*)c.body["token"]) : sysCfg.tgToken;
+    String chat = (c.body["chat"].is<const char*>() && strlen(c.body["chat"])) ? String((const char*)c.body["chat"]) : sysCfg.tgChat;
+    String err;
+    if (!telegramSend(token, chat, "\xE2\x9C\x85 Test message from " + sysCfg.hostname, err))
+      return sendErr(r, 502, err.length() ? err : "Send failed");
+    return sendOk(r);
   }
 
   // ---- security ----

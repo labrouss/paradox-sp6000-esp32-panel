@@ -125,6 +125,14 @@ void configBegin() {
   sysCfg.mqttBase = p.getString("mqbase", DEFAULT_MQTT_BASE);
   sysCfg.syncPanelClock = p.getBool("clksync", true);
   sysCfg.wsBridgeAllowed = p.getBool("bridge", true);
+  sysCfg.tgEnabled = p.getBool("tgon", false);
+  sysCfg.tgToken = p.getString("tgtok", "");
+  sysCfg.tgChat = p.getString("tgchat", "");
+  sysCfg.tgPerim = p.getUChar("tgperim", 0);
+  sysCfg.tgInterior = p.getUChar("tgint", 0);
+  sysCfg.tgArm = p.getBool("tgarm", false);
+  sysCfg.tgAlarm = p.getBool("tgalarm", true);
+  sysCfg.tgTrouble = p.getBool("tgtrbl", false);
   p.end();
 
   for (int i = 0; i < MAX_PARTITIONS; i++) appCfg.partName[i] = "";
@@ -152,6 +160,14 @@ void sysConfigSave() {
   p.putString("mqbase", sysCfg.mqttBase);
   p.putBool("clksync", sysCfg.syncPanelClock);
   p.putBool("bridge", sysCfg.wsBridgeAllowed);
+  p.putBool("tgon", sysCfg.tgEnabled);
+  p.putString("tgtok", sysCfg.tgToken);
+  p.putString("tgchat", sysCfg.tgChat);
+  p.putUChar("tgperim", sysCfg.tgPerim);
+  p.putUChar("tgint", sysCfg.tgInterior);
+  p.putBool("tgarm", sysCfg.tgArm);
+  p.putBool("tgalarm", sysCfg.tgAlarm);
+  p.putBool("tgtrbl", sysCfg.tgTrouble);
   p.end();
 }
 

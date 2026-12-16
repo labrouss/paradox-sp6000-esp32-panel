@@ -14,6 +14,14 @@ struct SysConfig {
   uint16_t mqttPort = 1883;
   bool syncPanelClock = true;
   bool wsBridgeAllowed = true;  // raw serial-over-TCP while the port is released
+  // Telegram notifications
+  bool tgEnabled = false;
+  String tgToken, tgChat;
+  uint8_t tgPerim = 0;     // perimeter zone open/close: 0 off, 1 when armed, 2 always
+  uint8_t tgInterior = 0;  // interior zone open/close:  0 off, 1 when armed, 2 always
+  bool tgArm = false;      // arm / disarm events
+  bool tgAlarm = true;     // alarm / siren
+  bool tgTrouble = false;  // system troubles
 };
 
 enum ZoneGroup : uint8_t { GROUP_PERIMETER = 0, GROUP_INTERIOR = 1, GROUP_24H = 2 };

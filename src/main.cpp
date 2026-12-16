@@ -18,9 +18,40 @@
 #include "eventlog.h"
 #include "mqtt_push.h"
 #include "panel.h"
+#include "telegram.h"
 #include "web.h"
 
 void bridgeLoop();
+
+// Build and (if the matching toggle is on) queue a Telegram message for an event.
+// `armed` is the partition's armed state at the moment, used by the zone filters.
+static void maybeTelegram(const LogRec& r, bool armed) {
+  bool send = false;
+  const char* emoji = "";
+  switch (r.cat) {
+    case CAT_ALARM: send = sysCfg.tgAlarm; emoji = "\xF0\x9F\x9A\xA8"; break;     // alarm
+    case CAT_ARM: send = sysCfg.tgArm; emoji = "\xF0\x9F\x94\x90"; break;         // arm/disarm
+    case CAT_TROUBLE: send = sysCfg.tgTrouble; emoji = "\xE2\x9A\xA0\xEF\xB8\x8F"; break;  // trouble
+    case CAT_ZONE: {
+      if (r.zone < 1 || r.zone > MAX_ZONES) return;
+      uint8_t grp = appCfg.zones[r.zone - 1].group;
+      uint8_t mode = (grp == GROUP_INTERIOR) ? sysCfg.tgInterior : sysCfg.tgPerim;  // perimeter + 24h share the perimeter setting
+      send = (mode == 2) || (mode == 1 && armed);
+      emoji = (r.major == 1) ? "\xF0\x9F\x9A\xAA" : "\xE2\x9C\x85";  // door = open, check = closed
+      break;
+    }
+    default: return;
+  }
+  if (!send) return;
+  char tbuf[6] = "--:--";
+  if (r.ts) {
+    time_t t = r.ts;
+    struct tm tm;
+    localtime_r(&t, &tm);
+    strftime(tbuf, sizeof(tbuf), "%H:%M", &tm);
+  }
+  telegramNotify(String(emoji) + " " + formatEvent(r) + "  (" + tbuf + ")");
+}
 String apPassword;  // set when running the first-run access point (shown on the OLED)
 static WiFiMulti wifiMulti;
 static uint8_t g_wifiReason = 0;
@@ -105,6 +136,7 @@ static void logTrouble(int byteIndex, int bit, bool active) {
   }
   webPushEvent(r, true);
   mqttPublishEvent(r, true);
+  maybeTelegram(r, false);
 }
 
 // Troubles come from the status poll, not from pushed events, so detect changes ourselves
@@ -136,6 +168,7 @@ static void processEvent(const px::LiveEvent& ev) {
   if (isZoneEvent(ev.major) && ev.minor >= 1 && ev.minor <= MAX_ZONES) r.zone = ev.minor;
 
   bool stored = !isNoise(ev.major, ev.minor);
+  bool armedAtEvent = false;
   if ((ev.major == 0 || ev.major == 1) && r.zone) {
     AppLock l;
     int z = r.zone - 1;
@@ -145,6 +178,7 @@ static void processEvent(const px::LiveEvent& ev) {
     bool full = (st.arm && !st.stay && !st.sleep) || st.entryDelay;
     uint8_t pol = effectivePolicy(z);
     stored = pol == POLICY_ALWAYS || (pol == POLICY_ARMED && armedAny) || (pol == POLICY_FULL && full);
+    armedAtEvent = armedAny;
     if (armedAny) r.flags |= LF_ARMED;
     if (ev.major == 1) counters.count(r.zone, armedAny, (time_t)r.ts);
   }
@@ -154,6 +188,7 @@ static void processEvent(const px::LiveEvent& ev) {
   }
   if (stored || (ev.major == 0 || ev.major == 1)) webPushEvent(r, stored);
   mqttPublishEvent(r, stored);
+  maybeTelegram(r, armedAtEvent);
   if (r.cat == CAT_ALARM && r.level >= 50) displayMessage("ALARM", formatEvent(r).substring(0, 21), 15000);
 }
 
@@ -219,6 +254,7 @@ void setup() {
 
   webBegin();
   mqttBegin();
+  telegramBegin();
 
   LogRec boot{};
   boot.ts = nowEpoch();

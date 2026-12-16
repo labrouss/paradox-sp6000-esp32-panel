@@ -75,7 +75,8 @@ Command endpoints (`/api/arm`, `/api/bypass`, `/api/pgm`, `/api/clear-memory`) a
 | `/api/config/zone` | `{ "id":1, "name":"…", "room":"…", "group":"perimeter\|interior\|24h", "home":true, "policy":"group\|always\|armed\|full\|never" }` (all but `id` optional) |
 | `/api/config/partition` | `{ "id":1, "name":"…" }` |
 | `/api/config/pgm` | `{ "id":1, "name":"…", "pulse":true, "pulseSec":2, "show":false }` |
-| `/api/system` | admin + `pin`. Any of: `ssid, wifiPass, ssid2, wifiPass2, hostname, tz, ntp, mqttEnabled, mqttHost, mqttPort, mqttUser, mqttPass, mqttBase, syncPanelClock, bridgeAllowed, loginMode (0=PC pw,1=User PIN,2=Auto), pcPassword`. Returns `{ ok, reboot }` |
+| `/api/system` | admin + `pin`. Any of: `ssid, wifiPass, ssid2, wifiPass2, hostname, tz, ntp, mqttEnabled, mqttHost, mqttPort, mqttUser, mqttPass, mqttBase, syncPanelClock, bridgeAllowed, loginMode (0=PC pw,1=User PIN,2=Auto), pcPassword`, and Telegram: `tgEnabled, tgToken, tgChat, tgPerim (0/1/2), tgInterior (0/1/2), tgArm, tgAlarm, tgTrouble`. Returns `{ ok, reboot }` |
+| `/api/telegram/test` | admin. `{ "token":"…", "chat":"…" }` (both optional — falls back to saved). Sends a test message synchronously; `200` on success, `502` + Telegram's error otherwise |
 | `/api/system/reboot` | `{ "pin":"…" }` |
 | `/api/log/clear` | admin, `{}` |
 

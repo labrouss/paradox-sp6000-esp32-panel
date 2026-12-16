@@ -752,7 +752,10 @@ async function viewSystem(v) {
   if (route() !== 'system') return;
   const f = {};
   const field = (key, label, type, extra) => { f[key] = h('input', Object.assign({ type: type || 'text', value: s[key] != null ? s[key] : '' }, extra || {})); return h('label', { class: 'field' }, label, f[key]); };
-  const flags = { mqttEnabled: s.mqttEnabled, syncPanelClock: s.syncPanelClock, bridgeAllowed: s.bridgeAllowed };
+  const flags = { mqttEnabled: s.mqttEnabled, syncPanelClock: s.syncPanelClock, bridgeAllowed: s.bridgeAllowed,
+    tgEnabled: s.tgEnabled, tgArm: s.tgArm, tgAlarm: s.tgAlarm, tgTrouble: s.tgTrouble };
+  const tg = { perim: s.tgPerim || 0, interior: s.tgInterior || 0 };
+  const triRow = (label, key) => { const box = h('div'); const draw = () => box.replaceChildren(seg([[0, 'Off'], [1, 'When armed'], [2, 'Always']], tg[key], (m) => { tg[key] = m; draw(); })); draw(); return h('div', { class: 'col', style: { gap: '6px' } }, h('span', { class: 'small muted' }, label), box); };
   const flagRow = (key, label) => { const box = h('div'); const draw = () => box.replaceChildren(switchBtn(flags[key], label, () => { flags[key] = !flags[key]; draw(); })); draw(); return h('div', { class: 'row between' }, h('span', {}, label), box); };
   const err = h('div', { class: 'err' });
   const saveAll = () => withPin('Save system settings', async (pin) => {
@@ -764,6 +767,9 @@ async function viewSystem(v) {
     if (f.mqttPass.value) body.mqttPass = f.mqttPass.value;
     body.loginMode = f._loginMode ? f._loginMode() : (s.loginMode || 0);
     if (f.pcPassword.value) body.pcPassword = f.pcPassword.value;
+    body.tgEnabled = flags.tgEnabled; body.tgChat = f.tgChat.value; body.tgPerim = tg.perim; body.tgInterior = tg.interior;
+    body.tgArm = flags.tgArm; body.tgAlarm = flags.tgAlarm; body.tgTrouble = flags.tgTrouble;
+    if (f.tgToken.value) body.tgToken = f.tgToken.value.trim();
     const r = await api('/api/system', body);
     toast(r.reboot ? 'Saved. Rebooting to join Wi-Fi...' : 'Saved', 'ok');
   });
@@ -829,6 +835,22 @@ async function viewSystem(v) {
     h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'MQTT (push only)'), flagRow('mqttEnabled', 'Publish events and state'),
       field('mqttHost', 'Broker host'), field('mqttPort', 'Port', 'number'), field('mqttUser', 'Username'), field('mqttPass', 'Password (leave empty to keep)', 'password', { value: '' }),
       field('mqttBase', 'Base topic')),
+    h('section', { class: 'card pad col', style: { gap: '12px' } }, h('h2', {}, 'Telegram notifications'),
+      flagRow('tgEnabled', 'Send Telegram messages'),
+      field('tgToken', s.tgTokenSet ? 'Bot token (set; leave empty to keep)' : 'Bot token (from @BotFather)', 'password', Object.assign({ value: '' }, LITERAL)),
+      field('tgChat', 'Chat ID (your user or group id)'),
+      h('span', { class: 'small muted' }, 'What to send:'),
+      triRow('Perimeter zones (doors/windows)', 'perim'),
+      triRow('Interior zones (motion)', 'interior'),
+      flagRow('tgArm', 'Arm / disarm'),
+      flagRow('tgAlarm', 'Alarm / siren'),
+      flagRow('tgTrouble', 'Troubles (power, battery, comms)'),
+      h('button', { class: 'btn', onclick: async () => {
+        const body = { chat: f.tgChat.value };
+        if (f.tgToken.value) body.token = f.tgToken.value.trim();
+        try { await api('/api/telegram/test', body); toast('Test message sent', 'ok'); } catch (e) { toast(e.message, 'error'); }
+      } }, 'Send test message'),
+      h('p', { class: 'small muted', style: { margin: 0 } }, 'Create a bot with @BotFather, message it once (or add it to a group), then use its chat id. Save settings to apply the on/off choices.')),
     err, h('button', { class: 'btn primary', style: { marginTop: '12px', width: '100%' }, onclick: saveAll }, 'Save settings'),
     h('section', {}, h('h2', {}, 'Firmware'), h('div', { class: 'grid2' },
       h('button', { class: 'btn', onclick: () => upload('app') }, 'Update firmware'), h('button', { class: 'btn', onclick: () => upload('fs') }, 'Update web UI')),
