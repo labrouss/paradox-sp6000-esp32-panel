@@ -393,11 +393,41 @@ const MODES = {
   stay: ['STAY', C.amber, 'rgba(240,162,59,.18)'], sleep: ['SLEEP', C.violet, 'rgba(180,140,255,.18)'],
 };
 
+const WIFI_LABEL = { 5: 'Excellent', 4: 'Good', 3: 'OK', 2: 'Weak', 1: 'Very weak' };
+function wifiLevel(rssi) { return rssi >= -50 ? 5 : rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -78 ? 2 : 1; }
+function wifiColor(lvl) { return lvl >= 4 ? C.green : lvl >= 3 ? C.amber : C.red; }
+let wifiMode = 0;  // 0 bars, 1 dBm, 2 label
+try { wifiMode = +localStorage.getItem('wifiMode') || 0; } catch (e) {}
+
+function wifiIndicator(rssi) {
+  const el = h('span', { role: 'button', tabindex: '0', title: 'Signal ' + (rssi | 0) + ' dBm — click to change',
+    style: { cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', userSelect: 'none' } });
+  const render = () => {
+    el.replaceChildren();
+    if (!rssi) { el.append(h('span', { class: 'muted mono' }, '—')); return; }
+    const lvl = wifiLevel(rssi);
+    if (wifiMode === 0) {
+      const bars = h('span', { style: { display: 'inline-flex', alignItems: 'flex-end', gap: '2px', height: '13px' } });
+      for (let i = 1; i <= 5; i++) bars.append(h('span', { style: { width: '3px', borderRadius: '1px', height: (3 + i * 2) + 'px', background: i <= lvl ? wifiColor(lvl) : 'rgba(255,255,255,.18)' } }));
+      el.append(bars);
+    } else if (wifiMode === 1) {
+      el.append(h('span', { class: 'muted mono' }, rssi + ' dBm'));
+    } else {
+      el.append(h('span', { class: 'dot', style: { background: wifiColor(lvl) } }), h('span', { class: 'small' }, WIFI_LABEL[lvl]));
+    }
+  };
+  const cycle = () => { wifiMode = (wifiMode + 1) % 3; try { localStorage.setItem('wifiMode', wifiMode); } catch (e) {} render(); };
+  el.onclick = cycle;
+  el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycle(); } };
+  render();
+  return el;
+}
+
 function linkPill(st) {
   const ok = st.link.state === 'online';
   const label = ok ? 'Panel online' : st.link.state === 'released' ? 'Port released' : 'Panel ' + st.link.state.replace('_', ' ');
   return h('div', { class: 'pill' }, h('span', { class: 'dot', style: { background: ok ? C.green : C.amber } }), label,
-    h('span', { class: 'muted mono' }, st.wifi.rssi + ' dBm'));
+    wifiIndicator(st.wifi.rssi));
 }
 
 function zoneChip(z) {
@@ -870,7 +900,7 @@ async function viewDiag(v) {
   const checks = [
     ['Panel serial', ...(L.state === 'online' ? [C.green, 'OK'] : [C.amber, L.state.replace('_', ' ')])],
     ['Checksums', ...(L.checksumErrors ? [C.amber, L.checksumErrors + ' errors'] : [C.green, 'OK'])],
-    ['Wi-Fi', ...(E.rssi > -70 ? [C.green, 'Good'] : E.rssi > -80 ? [C.amber, 'Weak'] : [C.red, 'Poor'])],
+    ['Wi-Fi', ...(E.rssi ? [wifiColor(wifiLevel(E.rssi)), WIFI_LABEL[wifiLevel(E.rssi)] + ' · ' + E.rssi + ' dBm'] : [C.amber, 'n/a'])],
     ['Time sync', ...ok(E.clock)],
     ['Memory', ...(E.heapMin > 40000 ? [C.green, 'OK'] : [C.amber, 'Low'])],
     ['Web', C.green, (E.https ? 'HTTPS' : 'HTTP') + ' · ' + E.wsClients + ' live'],
@@ -900,7 +930,7 @@ async function viewDiag(v) {
       kv('Panel clock', P.clock), kv('Partition byte base', String(P.partitionBase)))),
     h('section', {}, h('h2', {}, 'ESP32 bridge'), h('div', { class: 'card' }, kv('Firmware', E.fw + ' · built ' + E.built), kv('Uptime', dur(E.uptime) + ' · reset ' + E.reset),
       kv('Free heap / min', Math.round(E.heap / 1024) + ' KB / ' + Math.round(E.heapMin / 1024) + ' KB'), kv('Storage (LittleFS)', Math.round(E.fsUsed / 1024) + ' KB / ' + Math.round(E.fsTotal / 1024) + ' KB'),
-      kv('Wi-Fi', E.ssid + ' · ch ' + E.channel + ' · ' + E.rssi + ' dBm'), kv('IP / hostname', E.ip + ' · ' + E.hostname), kv('MAC', E.mac),
+      kv('Wi-Fi', h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, E.ssid + ' · ch ' + E.channel + ' · ', wifiIndicator(E.rssi))), kv('IP / hostname', E.ip + ' · ' + E.hostname), kv('MAC', E.mac),
       kv('Time (NTP)', E.clock ? 'Synced' : 'Not set', E.clock ? C.green : C.amber), kv('Stored events', String(E.events)))),
     h('section', { class: 'grid2' },
       h('button', { class: 'btn', onclick: () => withPin('Reconnect to panel', (pin) => api('/api/panel/reconnect', { pin })) }, 'Reconnect panel'),
